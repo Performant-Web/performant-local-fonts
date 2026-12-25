@@ -141,7 +141,8 @@ class HostLogTest extends \WP_UnitTestCase {
 
 		// Reads the autoload column, which get_option() does not expose.
 		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Test-only read of the autoload flag.
-		$this->assertSame( 'no', $autoload );
+		// WordPress 6.6 and later store autoload as 'off'; older versions as 'no'.
+		$this->assertContains( $autoload, array( 'off', 'no' ) );
 	}
 
 	/**
