@@ -35,6 +35,8 @@ final class Plugin {
 			}
 		);
 
+		( new Serve\StyleSwap( new Store\FontStore() ) )->register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
