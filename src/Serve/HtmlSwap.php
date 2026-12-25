@@ -42,6 +42,20 @@ final class HtmlSwap {
 	private HostLog $log;
 
 	/**
+	 * Preloads for stylesheets only found in the HTML.
+	 *
+	 * @var Preload|null
+	 */
+	private ?Preload $preload;
+
+	/**
+	 * Hashes of the stored stylesheets this page swapped.
+	 *
+	 * @var string[]
+	 */
+	private array $hashes = array();
+
+	/**
 	 * Log rows found in this page: array of host, state, source.
 	 *
 	 * @var array<int, array{0: string, 1: string, 2: string}>
@@ -53,10 +67,12 @@ final class HtmlSwap {
 	 *
 	 * @param FontStore $store The font map.
 	 * @param HostLog   $log   The host log.
+	 * @param Preload   $preload Adds the owner's preloads for families found only in the HTML.
 	 */
-	public function __construct( FontStore $store, HostLog $log ) {
-		$this->store = $store;
-		$this->log   = $log;
+	public function __construct( FontStore $store, HostLog $log, ?Preload $preload = null ) {
+		$this->store   = $store;
+		$this->log     = $log;
+		$this->preload = $preload;
 	}
 
 	/**
@@ -88,8 +104,9 @@ final class HtmlSwap {
 		if ( ! $this->has_google_host( $html ) || ! $this->is_html_response() ) {
 			return $html;
 		}
-		$this->rows = array();
-		$by_tag     = array();
+		$this->rows   = array();
+		$this->hashes = array();
+		$by_tag       = array();
 		foreach ( HtmlScanner::scan( $html ) as $find ) {
 			if ( in_array( $find['kind'], array( 'link', 'hint', 'import', 'font-face' ), true ) ) {
 				$by_tag[ $find['tag_index'] ][] = $find;
@@ -98,9 +115,20 @@ final class HtmlSwap {
 		if ( ! $by_tag ) {
 			return $html;
 		}
-		$out = $this->edit( $html, $by_tag );
+		$out = $this->add_preloads( $this->edit( $html, $by_tag ) );
 		$this->write_log();
 		return $out;
+	}
+
+	/**
+	 * Puts the owner's preloads for the swapped stylesheets before </head>, unless WordPress already printed them.
+	 *
+	 * @param string $html The edited page.
+	 */
+	private function add_preloads( string $html ): string {
+		$tags = null === $this->preload ? '' : $this->preload->tags_for( $this->hashes );
+		$end  = '' === $tags ? false : stripos( $html, '</head>' );
+		return false === $end ? $html : substr_replace( $html, $tags, $end, 0 );
 	}
 
 	/**
@@ -173,6 +201,7 @@ final class HtmlSwap {
 	private function swap_link( WP_HTML_Tag_Processor $processor, array $find ): bool {
 		$local = 'link' === $find['kind'] ? $this->store->local_url( $find['url'] ) : null;
 		if ( null !== $local ) {
+			$this->remember( $find['url'] );
 			$processor->set_attribute( 'href', $local );
 			$this->note( $find['url'], HostLog::STATE_SERVED, 'link' );
 			return false;
@@ -222,6 +251,9 @@ final class HtmlSwap {
 		}
 		$local = $this->store->local_url( $find['url'] );
 		$this->note( $find['url'], null === $local ? HostLog::STATE_REMOVED : HostLog::STATE_SERVED, 'import' );
+		if ( null !== $local ) {
+			$this->remember( $find['url'] );
+		}
 		if ( null === $local ) {
 			return substr_replace( $css, '', $find['offset'], strlen( $m[0][0] ) );
 		}
@@ -259,6 +291,18 @@ final class HtmlSwap {
 		);
 		$this->note( $find['url'], $missing ? HostLog::STATE_REMOVED : HostLog::STATE_SERVED, 'font-face' );
 		return substr_replace( $css, $missing ? '' : $block, $find['offset'], strlen( $m[0] ) );
+	}
+
+	/**
+	 * Remembers a swapped stylesheet's hash.
+	 *
+	 * @param string $url The Google CSS URL.
+	 */
+	private function remember( string $url ): void {
+		$css = GoogleUrl::normalise( $url );
+		if ( null !== $css ) {
+			$this->hashes[] = GoogleUrl::hash( $css );
+		}
 	}
 
 	/**
