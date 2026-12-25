@@ -222,6 +222,20 @@ final class FontStore {
 	}
 
 	/**
+	 * A stored family's style.css text, or null.
+	 *
+	 * @param string $hash GoogleUrl::hash().
+	 */
+	public function css( string $hash ): ?string {
+		if ( 1 !== preg_match( '/^[0-9a-f]{32}$/', $hash ) ) {
+			return null;
+		}
+		$file = Lifecycle::folder() . '/' . $hash . '/style.css';
+		$text = is_file( $file ) ? $this->filesystem()->get_contents( $file ) : false;
+		return is_string( $text ) ? $text : null;
+	}
+
+	/**
 	 * Size of the autoloaded map as JSON (SPEC §10 keeps it under 2 KB).
 	 */
 	public function map_bytes(): int {
