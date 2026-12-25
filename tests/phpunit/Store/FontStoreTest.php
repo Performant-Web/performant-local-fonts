@@ -162,4 +162,48 @@ class FontStoreTest extends \WP_UnitTestCase {
 		$this->assertCount( 3, $this->store->all() );
 		$this->assertLessThan( 2048, $this->store->map_bytes() );
 	}
+
+	private const LONE = 'https://fonts.gstatic.com/s/inter/v1/lone.woff2';
+
+	public function test_put_file_writes_the_folder_and_the_map_entry(): void {
+		$this->assertTrue( $this->store->put_file( self::LONE, 'wOF2abc', 'Inter' ) );
+
+		$hash   = md5( self::LONE );
+		$folder = Lifecycle::folder() . '/' . $hash;
+		$this->assertSame( 'wOF2abc', $this->read( $folder . '/' . $hash . '.woff2' ) );
+		$this->assertFileExists( $folder . '/index.php' );
+		$this->assertFileExists( $folder . '/source.txt' );
+		$this->assertFileDoesNotExist( $folder . '/style.css' );
+		$entry = $this->store->get( $hash );
+		$this->assertSame( 'file', $entry['kind'] );
+		$this->assertSame( $hash . '/' . $hash . '.woff2', $entry['path'] );
+		$this->assertSame( self::LONE, $entry['url'] );
+	}
+
+	public function test_put_file_refuses_a_non_google_url_and_writes_nothing(): void {
+		$this->assertFalse( $this->store->put_file( 'https://example.com/a.woff2', 'wOF2', 'Inter' ) );
+		$this->assertSame( array(), $this->store->all() );
+	}
+
+	public function test_local_url_for_css_file_and_unknown(): void {
+		$this->store->put_family( self::URL, 'css', array(), array( 'Inter' ) );
+		$this->store->put_file( self::LONE, 'wOF2abc', 'Inter' );
+		$base = wp_upload_dir()['baseurl'] . '/' . Lifecycle::FOLDER_NAME . '/';
+
+		$this->assertSame( $base . GoogleUrl::hash( self::URL ) . '/style.css?ver=' . substr( md5( 'css' ), 0, 8 ), $this->store->local_url( self::URL ) );
+		$this->assertSame( $base . md5( self::LONE ) . '/' . md5( self::LONE ) . '.woff2', $this->store->local_url( '//fonts.gstatic.com/s/inter/v1/lone.woff2' ) );
+		$this->assertNull( $this->store->local_url( 'https://fonts.gstatic.com/s/other.woff2' ) );
+	}
+
+	public function test_local_url_follows_the_upload_dir_filter(): void {
+		$this->store->put_file( self::LONE, 'wOF2abc', 'Inter' );
+		add_filter(
+			'upload_dir',
+			static function ( array $dirs ): array {
+				$dirs['baseurl'] = 'https://cdn.example.com/up';
+				return $dirs;
+			}
+		);
+		$this->assertStringStartsWith( 'https://cdn.example.com/up/', (string) $this->store->local_url( self::LONE ) );
+	}
 }

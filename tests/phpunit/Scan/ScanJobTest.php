@@ -273,4 +273,18 @@ class ScanJobTest extends WP_UnitTestCase {
 		}
 		return $count;
 	}
+
+	public function test_an_inline_font_face_on_gstatic_ends_with_the_file_stored() {
+		$file       = 'https://fonts.gstatic.com/s/inter/v1/inline.woff2';
+		$this->page = '<html><head><style>@font-face{font-family:"Inter";src:url(' . $file . ') format("woff2");}</style></head></html>';
+		$job        = new ScanJob();
+		$id         = $job->start();
+		$state      = $this->run_batches_until_done( $id );
+
+		$this->assertSame( 'done', $state['status'], wp_json_encode( $state ) );
+		$entry = ( new FontStore() )->get( md5( $file ) );
+		$this->assertSame( 'file', $entry['kind'] );
+		$this->assertSame( array( 'Inter' ), $entry['families'] );
+		$this->assertSame( 'stored', $state['results'][ md5( $file ) ]['state'] );
+	}
 }

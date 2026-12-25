@@ -79,6 +79,73 @@ final class FontStore {
 	}
 
 	/**
+	 * Stores one lone font file (not from a Google stylesheet) in its own folder, all or nothing.
+	 *
+	 * @param string $file_url The https Google file URL.
+	 * @param string $bytes    The woff2 bytes.
+	 * @param string $family   The family it belongs to.
+	 */
+	public function put_file( string $file_url, string $bytes, string $family ): bool {
+		$file_url = self::https( $file_url );
+		if ( ! GoogleUrl::is_file( $file_url ) || ! $this->writable() ) {
+			return false;
+		}
+		$hash = md5( $file_url );
+		$root = Lifecycle::folder();
+		$tmp  = $root . '/' . $hash . '.tmp-' . wp_generate_password( 8, false );
+		$fs   = $this->filesystem();
+
+		$written = wp_mkdir_p( $tmp )
+			&& $fs->put_contents( $tmp . '/' . $hash . '.woff2', $bytes )
+			&& $fs->put_contents( $tmp . '/index.php', self::SILENCE )
+			&& $fs->put_contents( $tmp . '/source.txt', $family . ' ' . $file_url . "\n" );
+		if ( ! $written || ! $this->swap( $tmp, $root . '/' . $hash ) ) {
+			$fs->delete( $tmp, true );
+			return false;
+		}
+
+		$map          = $this->map();
+		$map[ $hash ] = array(
+			'kind'     => 'file',
+			'path'     => $hash . '/' . $hash . '.woff2',
+			'ver'      => substr( md5( $bytes ), 0, 8 ),
+			'families' => array( $family ),
+			'url'      => $file_url,
+		);
+		update_option( self::OPTION, $map, true );
+		return true;
+	}
+
+	/**
+	 * The local URL for a stored Google stylesheet URL (with ?ver=) or file URL, else null.
+	 *
+	 * @param string $google_url A Google CSS or font file URL.
+	 */
+	public function local_url( string $google_url ): ?string {
+		$css   = GoogleUrl::normalise( $google_url );
+		$hash  = null !== $css ? GoogleUrl::hash( $css ) : md5( self::https( $google_url ) );
+		$entry = $this->get( $hash );
+		if ( null === $entry ) {
+			return null;
+		}
+		if ( 'file' !== ( $entry['kind'] ?? '' ) ) {
+			return null !== $css ? $this->stylesheet_url( $hash ) : null;
+		}
+		$uploads = wp_upload_dir();
+		return $uploads['baseurl'] . '/' . Lifecycle::FOLDER_NAME . '/' . $entry['path'];
+	}
+
+	/**
+	 * A protocol-relative or http URL made https, the form a file entry is keyed on.
+	 *
+	 * @param string $url Any URL.
+	 */
+	public static function https( string $url ): string {
+		$url = trim( $url );
+		return str_starts_with( $url, '//' ) ? 'https:' . $url : (string) preg_replace( '#^http://#i', 'https://', $url );
+	}
+
+	/**
 	 * One map entry, or null.
 	 *
 	 * @param string $hash GoogleUrl::hash().

@@ -99,6 +99,38 @@ final class Fetcher {
 	}
 
 	/**
+	 * Fetches one lone Google font file (inline @font-face, theme.json) and stores it as its own map entry.
+	 *
+	 * @param string $file_url A fonts.gstatic.com file URL.
+	 * @param string $family   The family it belongs to.
+	 * @param bool   $force    Download again even when already stored.
+	 *
+	 * @return array{hash: string, state: string, families: string[], cause: ?string}
+	 */
+	public function fetch_file( string $file_url, string $family, bool $force = false ): array {
+		$url  = FontStore::https( $file_url );
+		$hash = md5( $url );
+		if ( ! GoogleUrl::is_file( $url ) ) {
+			return $this->result( $hash, 'failed', array(), 'Not a Google font file URL: ' . $file_url );
+		}
+		$entry = $this->store->get( $hash );
+		if ( ! $force && null !== $entry ) {
+			return $this->result( $hash, 'unchanged', (array) ( $entry['families'] ?? array() ), null );
+		}
+		if ( ! $this->store->writable() ) {
+			return $this->result( $hash, 'failed', array(), "Can't write to wp-content/uploads/performant-local-fonts" );
+		}
+		$file = $this->download_file( $url );
+		if ( is_string( $file ) ) {
+			return $this->result( $hash, 'failed', array(), $file );
+		}
+		if ( ! $this->store->put_file( $url, $file['body'], $family ) ) {
+			return $this->result( $hash, 'failed', array(), "Can't write to wp-content/uploads/performant-local-fonts" );
+		}
+		return $this->result( $hash, 'stored', array( $family ), null );
+	}
+
+	/**
 	 * One font file, checked: Google file host, status, size and the woff2 signature.
 	 *
 	 * @param string $file_url The file URL named in the CSS.

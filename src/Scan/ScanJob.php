@@ -1,6 +1,6 @@
 <?php
 /**
- * The Scan as a batched, resumable WP-Cron job: detect, log, then fetch one stylesheet per batch (SPEC F1-F3, §9 component 7).
+ * The Scan as a batched, resumable WP-Cron job: detect, log, then fetch one stylesheet or lone file per batch (SPEC F1-F3, §9 component 7).
  *
  * @package Performant\LocalFonts
  */
@@ -154,6 +154,7 @@ final class ScanJob {
 		$step   = (int) $state['step'];
 		$pages  = count( $state['pages'] );
 		$hashes = array_keys( $state['finds'] );
+		$files  = count( $state['files'] );
 
 		if ( 0 === $step ) {
 			$state = $this->static_sources( $state );
@@ -161,6 +162,8 @@ final class ScanJob {
 			$state = $this->page( $state, $step - 1 );
 		} elseif ( $step - $pages - 1 < count( $hashes ) ) {
 			$state = $this->fetch( $state, (string) $hashes[ $step - $pages - 1 ] );
+		} elseif ( $step - $pages - count( $hashes ) - 1 < $files ) {
+			$state = $this->fetch_file( $state, $step - $pages - count( $hashes ) - 1 );
 		} else {
 			return $this->finish( $state );
 		}
@@ -188,7 +191,7 @@ final class ScanJob {
 			$where = 'theme' === $row['origin'] ? 'theme' : 'user';
 			$state = GoogleUrl::is_css( $row['src'] )
 				? $this->add_find( $state, $row['src'], 'theme-json', $where )
-				: $this->add_file( $state, $row['src'] );
+				: $this->add_file( $state, $row['src'], $row['family'] );
 		}
 		foreach ( $styles->registered as $style ) {
 			$this->log_stylesheet_file( is_string( $style->src ) ? $style->src : '' );
@@ -288,7 +291,7 @@ final class ScanJob {
 			case 'import':
 				return $this->add_find( $state, $find['url'], $find['kind'], $where );
 			case 'font-face':
-				return $this->add_file( $state, $find['url'] );
+				return $this->add_file( $state, $find['url'], (string) ( $find['families'][0] ?? '' ) );
 			case 'webfont-loader':
 				$this->log->record( '' === $host ? implode( '.', self::LOADER_HOST ) : $host, HostLog::STATE_WEB_FONT_LOADER, 'html', $url );
 				return $state;
@@ -310,6 +313,29 @@ final class ScanJob {
 		$result = ( new Fetcher( $this->store ) )->fetch( (string) $state['finds'][ $hash ]['url'] );
 
 		$state['results'][ $hash ] = array(
+			'state'    => $result['state'],
+			'families' => $result['families'],
+			'cause'    => $result['cause'],
+		);
+		if ( 'failed' === $result['state'] && ! $this->store->writable() ) {
+			$state['message'] = (string) $result['cause'];
+			return $this->finish( $state );
+		}
+		return $state;
+	}
+
+	/**
+	 * Fetch one lone Google font file, after the stylesheets. Its result is keyed by the file's hash.
+	 *
+	 * @param array<string, mixed> $state The job state.
+	 * @param int                  $index The file's place in the list.
+	 * @return array<string, mixed>
+	 */
+	private function fetch_file( array $state, int $index ): array {
+		$file   = $state['files'][ $index ];
+		$result = ( new Fetcher( $this->store ) )->fetch_file( (string) $file['url'], (string) $file['family'] );
+
+		$state['results'][ $result['hash'] ] = array(
 			'state'    => $result['state'],
 			'families' => $result['families'],
 			'cause'    => $result['cause'],
@@ -354,16 +380,22 @@ final class ScanJob {
 	}
 
 	/**
-	 * Keep a lone Google file URL for the follow-up issue; it is not fetched here.
+	 * Keep a lone Google file URL and its family; it is fetched after the stylesheets.
 	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @param string               $url   The file URL.
+	 * @param array<string, mixed> $state  The job state.
+	 * @param string               $url    The file URL.
+	 * @param string               $family The family it belongs to.
 	 * @return array<string, mixed>
 	 */
-	private function add_file( array $state, string $url ): array {
-		if ( ! in_array( $url, $state['files'], true ) ) {
-			$state['files'][] = $url;
+	private function add_file( array $state, string $url, string $family ): array {
+		$url = FontStore::https( $url );
+		if ( ! GoogleUrl::is_file( $url ) || in_array( $url, array_column( $state['files'], 'url' ), true ) ) {
+			return $state;
 		}
+		$state['files'][] = array(
+			'url'    => $url,
+			'family' => trim( $family, " \t\n\r\0\x0B\"'" ),
+		);
 		return $state;
 	}
 
