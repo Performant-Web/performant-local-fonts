@@ -37,7 +37,8 @@ class GoogleFontsStubTest extends WP_UnitTestCase {
 	public function test_fixture_theme_prints_the_four_google_font_loads() {
 		switch_theme( 'perffonts-fixture' );
 		// The test process has already loaded the default theme's functions; load the fixture's by hand.
-		require_once get_stylesheet_directory() . '/functions.php';
+		// require, not require_once: the hook must be added in this test even if another test loaded the file first.
+		require get_stylesheet_directory() . '/functions.php';
 		do_action( 'wp_enqueue_scripts' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook.
 		ob_start();
 		wp_head();
