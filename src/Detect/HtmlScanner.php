@@ -21,7 +21,6 @@ final class HtmlScanner {
 	private const LOADER_DOMAIN = 'googleapis.com';
 	private const LOADER_CALL   = 'WebFont.load';
 	private const HINT_RELS     = array( 'preconnect', 'dns-prefetch', 'preload' );
-	private const MAX_BYTES     = 4194304; // SPEC §10: a page this large is not scanned.
 
 	/**
 	 * Every font-host find in the HTML, in document order.
@@ -31,9 +30,6 @@ final class HtmlScanner {
 	 * @return array<int, array{kind: string, url: string, families: string[], tag_index: int}>
 	 */
 	public static function scan( string $html ): array {
-		if ( strlen( $html ) > self::MAX_BYTES ) {
-			return array();
-		}
 		$finds     = array();
 		$processor = new WP_HTML_Tag_Processor( $html );
 		$index     = -1;
@@ -83,8 +79,9 @@ final class HtmlScanner {
 		if ( $is_hint && null !== $host && GoogleUrl::is_font_host( $host ) ) {
 			return array( 'hint', $href );
 		}
-		$other = $is_hint || in_array( 'stylesheet', $rels, true );
-		if ( $other && null !== $host && in_array( $host, self::OTHER_HOSTS, true ) ) {
+		// Only a file that loads counts here; a preconnect or dns-prefetch loads nothing (#12).
+		$loads_file = in_array( 'stylesheet', $rels, true ) || in_array( 'preload', $rels, true );
+		if ( $loads_file && null !== $host && in_array( $host, self::OTHER_HOSTS, true ) ) {
 			return array( 'other-host', $href );
 		}
 		return null;

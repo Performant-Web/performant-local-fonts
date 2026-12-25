@@ -98,4 +98,38 @@ class HtmlScannerTest extends WP_UnitTestCase {
 	public function test_page_with_no_font_host_gives_nothing() {
 		$this->assertSame( array(), HtmlScanner::scan( '<html><head><link rel="stylesheet" href="/a.css"><style>a{color:red}</style></head></html>' ) );
 	}
+
+	public function test_a_page_over_4_mb_is_still_scanned() {
+		$padding = str_repeat( '<p>padding text</p>', 300000 ); // Well over 4 MB.
+		$html    = '<html><body>' . $padding . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"></body></html>';
+
+		$this->assertGreaterThan( 4194304, strlen( $html ) );
+		$this->assertSame( array( 'link' ), array_column( HtmlScanner::scan( $html ), 'kind' ) );
+	}
+
+	public function test_preconnect_and_dns_prefetch_to_other_font_hosts_give_nothing() {
+		$html  = '<link rel="preconnect" href="https://use.typekit.net">';
+		$html .= '<link rel="dns-prefetch" href="//fonts.bunny.net">';
+
+		$this->assertSame( array(), HtmlScanner::scan( $html ) );
+	}
+
+	public function test_preload_of_a_font_on_another_font_host_is_other_host() {
+		$finds = HtmlScanner::scan( '<link rel="preload" as="font" href="https://fonts.bunny.net/x.woff2">' );
+
+		$this->assertSame( array( 'other-host' ), array_column( $finds, 'kind' ) );
+	}
+
+	public function test_preload_of_a_font_on_google_file_host_is_hint() {
+		$finds = HtmlScanner::scan( '<link rel="preload" as="font" href="https://fonts.gstatic.com/s/x.woff2">' );
+
+		$this->assertSame( array( 'hint' ), array_column( $finds, 'kind' ) );
+	}
+
+	public function test_font_face_in_a_style_element_with_gstatic_source_is_found() {
+		$css   = '@font-face{font-family:"Inter";src:url(https://fonts.gstatic.com/s/inter/v1/x.woff2) format("woff2");}';
+		$finds = HtmlScanner::scan( '<style>' . $css . '</style>' );
+
+		$this->assertSame( array( 'font-face' ), array_column( $finds, 'kind' ) );
+	}
 }
