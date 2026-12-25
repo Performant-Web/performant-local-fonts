@@ -44,7 +44,7 @@ final class HtmlScanner {
 				}
 			} elseif ( 'STYLE' === $tag ) {
 				foreach ( CssScanner::scan( (string) $processor->get_modifiable_text() ) as $css ) {
-					$finds[] = self::row( $css['type'], $css['url'], $index );
+					$finds[] = self::row( $css['type'], $css['url'], $index, $css['family'] );
 				}
 			} elseif ( 'SCRIPT' === $tag ) {
 				$find = self::from_script( $processor );
@@ -107,14 +107,15 @@ final class HtmlScanner {
 	/**
 	 * Builds one find. Families come from the URL, so only Google CSS URLs have any.
 	 *
-	 * @param string $kind  Find kind.
-	 * @param string $url   The URL, or the loader marker.
-	 * @param int    $index Position of the tag among the page's tags.
+	 * @param string  $kind   Find kind.
+	 * @param string  $url    The URL, or the loader marker.
+	 * @param int     $index  Position of the tag among the page's tags.
+	 * @param ?string $family The @font-face font-family, for a lone file that has no family in its URL.
 	 *
 	 * @return array{kind: string, url: string, families: string[], tag_index: int}
 	 */
-	private static function row( string $kind, string $url, int $index ): array {
-		$families = GoogleUrl::families( $url ); // phpcs:ignore PHPCompatibility.Extensions.RemovedExtensions.famRemoved -- A false positive on the method name.
+	private static function row( string $kind, string $url, int $index, ?string $family = null ): array {
+		$families = null !== $family && 'font-face' === $kind ? array( $family ) : GoogleUrl::families( $url ); // phpcs:ignore PHPCompatibility.Extensions.RemovedExtensions.famRemoved -- A false positive on the method name.
 		if ( 'link' === $kind ) {
 			$url = GoogleUrl::normalise( $url ) ?? $url;
 		}

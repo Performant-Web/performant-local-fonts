@@ -212,4 +212,44 @@ class FetcherTest extends \WP_UnitTestCase {
 		$this->fetcher()->fetch( self::URL );
 		$this->assertSame( array( Fetcher::USER_AGENT ), array_unique( $agents ) );
 	}
+
+	private const LONE = 'https://fonts.gstatic.com/s/inter/v1/lone.woff2';
+
+	public function test_fetch_file_stores_a_lone_file_with_kind_file(): void {
+		$result = $this->fetcher()->fetch_file( self::LONE, 'Inter' );
+
+		$this->assertSame( 'stored', $result['state'], (string) $result['cause'] );
+		$entry = $this->store->get( md5( self::LONE ) );
+		$this->assertSame( 'file', $entry['kind'] );
+		$this->assertSame( array( 'Inter' ), $entry['families'] );
+		$this->assertFileExists( Lifecycle::folder() . '/' . $entry['path'] );
+	}
+
+	public function test_fetch_file_requests_a_protocol_relative_url_over_https(): void {
+		$fetcher = $this->fetcher();
+		$fetcher->fetch_file( '//fonts.gstatic.com/s/inter/v1/lone.woff2', 'Inter' );
+
+		$this->assertSame( array( self::LONE ), $this->stub->requests() );
+		$this->assertNotNull( $this->store->get( md5( self::LONE ) ) );
+	}
+
+	public function test_fetch_file_stores_nothing_for_a_404_or_a_non_woff2_body(): void {
+		$result = $this->fetcher( array( self::LONE => array( 'status' => 404 ) ) )->fetch_file( self::LONE, 'Inter' );
+		$this->assertSame( 'failed', $result['state'] );
+		$this->assertNull( $this->store->get( md5( self::LONE ) ) );
+		$this->stub->uninstall();
+
+		$result = $this->fetcher( array( self::LONE => array( 'body' => '<html>nope</html>' ) ) )->fetch_file( self::LONE, 'Inter' );
+		$this->assertSame( 'failed', $result['state'] );
+		$this->assertNull( $this->store->get( md5( self::LONE ) ) );
+		$this->assertDirectoryDoesNotExist( Lifecycle::folder() . '/' . md5( self::LONE ) );
+	}
+
+	public function test_fetch_file_refuses_another_host_without_a_request(): void {
+		$fetcher = $this->fetcher();
+		$result  = $fetcher->fetch_file( 'https://example.com/a.woff2', 'Inter' );
+
+		$this->assertSame( 'failed', $result['state'] );
+		$this->assertSame( array(), $this->stub->requests() );
+	}
 }
