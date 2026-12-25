@@ -1,0 +1,149 @@
+<?php
+/**
+ * Finds everything a page's HTML loads from a font host (SPEC F2, F4, F6, §9 component 3).
+ *
+ * @package Performant\LocalFonts
+ */
+
+namespace Performant\LocalFonts\Detect;
+
+use WP_HTML_Tag_Processor;
+
+/**
+ * Pure string work: no request, no change to the HTML. Comments are skipped by the tag processor,
+ * and script text is only searched for the Web Font Loader marker, so a URL in either is left alone.
+ */
+final class HtmlScanner {
+
+	private const OTHER_HOSTS = array( 'use.typekit.net', 'fonts.bunny.net' );
+	private const LOADER_HOST = 'ajax.googleapis.com';
+	private const LOADER_CALL = 'WebFont.load';
+	private const HINT_RELS   = array( 'preconnect', 'dns-prefetch', 'preload' );
+	private const MAX_BYTES   = 4194304; // SPEC §10: a page this large is not scanned.
+
+	/**
+	 * Every font-host find in the HTML, in document order.
+	 *
+	 * @param string $html A page's HTML, or a fragment of it.
+	 *
+	 * @return array<int, array{kind: string, url: string, families: string[], tag_index: int}>
+	 */
+	public static function scan( string $html ): array {
+		if ( strlen( $html ) > self::MAX_BYTES ) {
+			return array();
+		}
+		$finds     = array();
+		$processor = new WP_HTML_Tag_Processor( $html );
+		$index     = -1;
+
+		while ( $processor->next_tag() ) {
+			++$index;
+			$tag = $processor->get_tag();
+			if ( 'LINK' === $tag ) {
+				$find = self::from_link( $processor );
+				if ( null !== $find ) {
+					$finds[] = self::row( $find[0], $find[1], $index );
+				}
+			} elseif ( 'STYLE' === $tag ) {
+				foreach ( CssScanner::scan( (string) $processor->get_modifiable_text() ) as $css ) {
+					$finds[] = self::row( $css['type'], $css['url'], $index );
+				}
+			} elseif ( 'SCRIPT' === $tag ) {
+				$find = self::from_script( $processor );
+				if ( null !== $find ) {
+					$finds[] = self::row( 'webfont-loader', $find, $index );
+				}
+			}
+		}
+		return $finds;
+	}
+
+	/**
+	 * Kind and URL for a link element that touches a font host, or null.
+	 *
+	 * @param WP_HTML_Tag_Processor $processor Positioned on a LINK tag.
+	 *
+	 * @return array{0: string, 1: string}|null
+	 */
+	private static function from_link( WP_HTML_Tag_Processor $processor ): ?array {
+		$href = $processor->get_attribute( 'href' );
+		$rel  = $processor->get_attribute( 'rel' );
+		if ( ! is_string( $href ) || ! is_string( $rel ) || '' === trim( $href ) ) {
+			return null;
+		}
+		$rels = (array) preg_split( '/\s+/', strtolower( trim( $rel ) ) );
+		$host = self::host( $href );
+
+		if ( in_array( 'stylesheet', $rels, true ) && GoogleUrl::is_css( $href ) ) {
+			return array( 'link', $href );
+		}
+		$is_hint = array() !== array_intersect( $rels, self::HINT_RELS );
+		if ( $is_hint && null !== $host && GoogleUrl::is_font_host( $host ) ) {
+			return array( 'hint', $href );
+		}
+		$other = $is_hint || in_array( 'stylesheet', $rels, true );
+		if ( $other && null !== $host && in_array( $host, self::OTHER_HOSTS, true ) ) {
+			return array( 'other-host', $href );
+		}
+		return null;
+	}
+
+	/**
+	 * The loader's URL or marker for a script that loads Google's Web Font Loader, or null.
+	 *
+	 * @param WP_HTML_Tag_Processor $processor Positioned on a SCRIPT tag.
+	 */
+	private static function from_script( WP_HTML_Tag_Processor $processor ): ?string {
+		$src = $processor->get_attribute( 'src' );
+		if ( is_string( $src ) && '' !== trim( $src ) ) {
+			$path = (string) wp_parse_url( self::absolute( $src ), PHP_URL_PATH );
+			if ( self::LOADER_HOST === self::host( $src ) && false !== stripos( $path, 'webfont' ) ) {
+				return $src;
+			}
+			return null;
+		}
+		return false !== strpos( (string) $processor->get_modifiable_text(), self::LOADER_CALL ) ? self::LOADER_CALL : null;
+	}
+
+	/**
+	 * Builds one find. Families come from the URL, so only Google CSS URLs have any.
+	 *
+	 * @param string $kind  Find kind.
+	 * @param string $url   The URL, or the loader marker.
+	 * @param int    $index Position of the tag among the page's tags.
+	 *
+	 * @return array{kind: string, url: string, families: string[], tag_index: int}
+	 */
+	private static function row( string $kind, string $url, int $index ): array {
+		$families = GoogleUrl::families( $url ); // phpcs:ignore PHPCompatibility.Extensions.RemovedExtensions.famRemoved -- A false positive on the method name.
+		if ( 'link' === $kind ) {
+			$url = GoogleUrl::normalise( $url ) ?? $url;
+		}
+		return array(
+			'kind'      => $kind,
+			'url'       => $url,
+			'families'  => $families,
+			'tag_index' => $index,
+		);
+	}
+
+	/**
+	 * Lower-case host of a URL, protocol-relative included, or null.
+	 *
+	 * @param string $url Any URL.
+	 */
+	private static function host( string $url ): ?string {
+		$host = wp_parse_url( self::absolute( $url ), PHP_URL_HOST );
+		return is_string( $host ) ? strtolower( $host ) : null;
+	}
+
+	/**
+	 * Gives a protocol-relative URL a scheme so it parses.
+	 *
+	 * @param string $url Any URL.
+	 */
+	private static function absolute( string $url ): string {
+		$url = trim( $url );
+		return str_starts_with( $url, '//' ) ? 'https:' . $url : $url;
+	}
+}
