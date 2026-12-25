@@ -1,0 +1,247 @@
+<?php
+/**
+ * The downloaded font files under uploads/ and the font map (SPEC §9 component 10).
+ *
+ * @package Performant\LocalFonts
+ */
+
+namespace Performant\LocalFonts\Store;
+
+use Performant\LocalFonts\Detect\GoogleUrl;
+use Performant\LocalFonts\Lifecycle;
+use WP_Filesystem_Direct;
+
+/**
+ * One folder per Google CSS URL, written whole or not at all, so a visitor never gets half a family (SPEC §6.3).
+ * Nothing is written outside Lifecycle::folder() (SPEC §6.4).
+ */
+final class FontStore {
+
+	const OPTION = 'perffonts_map';
+
+	private const SILENCE = "<?php\n// Silence is golden.\n";
+
+	/**
+	 * The direct filesystem, loaded on first use.
+	 *
+	 * @var WP_Filesystem_Direct|null
+	 */
+	private $fs = null;
+
+	/**
+	 * Creates the root folder if missing and says whether it can be written to (SPEC F3).
+	 */
+	public function writable(): bool {
+		$root = Lifecycle::folder();
+		if ( ! wp_mkdir_p( $root ) || ! is_dir( $root ) || ! wp_is_writable( $root ) ) {
+			return false;
+		}
+		$index = $root . '/index.php';
+		return file_exists( $index ) || $this->filesystem()->put_contents( $index, self::SILENCE );
+	}
+
+	/**
+	 * Stores one family folder, all or nothing, then adds its map entry.
+	 *
+	 * @param string               $google_url The Google CSS URL the family came from.
+	 * @param string               $css        The rewritten style.css.
+	 * @param array<string,string> $files      Local file name => bytes.
+	 * @param string[]             $families   Family names in the CSS.
+	 */
+	public function put_family( string $google_url, string $css, array $files, array $families ): bool {
+		$normalised = GoogleUrl::normalise( $google_url );
+		if ( null === $normalised || ! $this->writable() ) {
+			return false;
+		}
+		$hash = GoogleUrl::hash( $normalised );
+		$root = Lifecycle::folder();
+		$tmp  = $root . '/' . $hash . '.tmp-' . wp_generate_password( 8, false );
+
+		$source = '';
+		foreach ( $families as $family ) {
+			$source .= $family . ' ' . $normalised . "\n";
+		}
+		$written = wp_mkdir_p( $tmp ) && $this->write_all( $tmp, $css, $files, $source );
+		if ( ! $written || ! $this->swap( $tmp, $root . '/' . $hash ) ) {
+			$this->filesystem()->delete( $tmp, true );
+			return false;
+		}
+
+		$map          = $this->map();
+		$map[ $hash ] = array(
+			'path'     => $hash . '/style.css',
+			'ver'      => substr( md5( $css ), 0, 8 ),
+			'families' => array_values( $families ),
+			'url'      => $normalised,
+		);
+		update_option( self::OPTION, $map, true );
+		return true;
+	}
+
+	/**
+	 * One map entry, or null.
+	 *
+	 * @param string $hash GoogleUrl::hash().
+	 * @return array<string,mixed>|null
+	 */
+	public function get( string $hash ): ?array {
+		$map = $this->map();
+		return $map[ $hash ] ?? null;
+	}
+
+	/**
+	 * The whole map, ordered by hash.
+	 *
+	 * @return array<string,array<string,mixed>>
+	 */
+	public function all(): array {
+		$map = $this->map();
+		ksort( $map );
+		return $map;
+	}
+
+	/**
+	 * Removes one family folder and its map entry.
+	 *
+	 * @param string $hash GoogleUrl::hash().
+	 */
+	public function delete_family( string $hash ): void {
+		if ( 1 === preg_match( '/^[0-9a-f]{32}$/', $hash ) ) {
+			$this->filesystem()->delete( Lifecycle::folder() . '/' . $hash, true );
+		}
+		$map = $this->map();
+		unset( $map[ $hash ] );
+		update_option( self::OPTION, $map, true );
+	}
+
+	/**
+	 * Empties the font folder, keeping the root index.php, and the map (SPEC F7).
+	 */
+	public function delete_all(): void {
+		$root = Lifecycle::folder();
+		$list = is_dir( $root ) ? scandir( $root ) : false;
+		foreach ( false === $list ? array() : $list as $entry ) {
+			if ( in_array( $entry, array( '.', '..', 'index.php' ), true ) ) {
+				continue;
+			}
+			$this->filesystem()->delete( $root . '/' . $entry, true );
+		}
+		update_option( self::OPTION, array(), true );
+	}
+
+	/**
+	 * Bytes of every stored file.
+	 */
+	public function total_bytes(): int {
+		$root = Lifecycle::folder();
+		if ( ! is_dir( $root ) ) {
+			return 0;
+		}
+		$total = 0;
+		$items = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ) );
+		foreach ( $items as $item ) {
+			$total += $item->getSize();
+		}
+		return $total;
+	}
+
+	/**
+	 * Size of the autoloaded map as JSON (SPEC §10 keeps it under 2 KB).
+	 */
+	public function map_bytes(): int {
+		return strlen( (string) wp_json_encode( $this->map() ) );
+	}
+
+	/**
+	 * The URL of a family's stylesheet, built from the current uploads URL so a CDN rewrite is followed (SPEC §12).
+	 *
+	 * @param string $hash GoogleUrl::hash().
+	 */
+	public function stylesheet_url( string $hash ): string {
+		$uploads = wp_upload_dir();
+		$url     = $uploads['baseurl'] . '/' . Lifecycle::FOLDER_NAME . '/' . $hash . '/style.css';
+		$entry   = $this->get( $hash );
+		return $entry ? $url . '?ver=' . $entry['ver'] : $url;
+	}
+
+	/**
+	 * Writes every file of a family into a fresh folder.
+	 *
+	 * @param string               $dir    The temp folder.
+	 * @param string               $css    style.css.
+	 * @param array<string,string> $files  Local file name => bytes.
+	 * @param string               $source source.txt.
+	 */
+	private function write_all( string $dir, string $css, array $files, string $source ): bool {
+		$fs  = $this->filesystem();
+		$all = array(
+			'style.css'  => $css,
+			'index.php'  => self::SILENCE,
+			'source.txt' => $source,
+		);
+		foreach ( $files as $name => $bytes ) {
+			// Plain file names only, so nothing lands outside the folder.
+			if ( 1 !== preg_match( '/^[A-Za-z0-9_-]+\.woff2$/', (string) $name ) ) {
+				return false;
+			}
+			$all[ $name ] = $bytes;
+		}
+		foreach ( $all as $name => $bytes ) {
+			if ( ! $fs->put_contents( $dir . '/' . $name, (string) $bytes ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Moves the finished folder into place, keeping the old one until the move succeeds.
+	 *
+	 * @param string $tmp  Finished temp folder.
+	 * @param string $dest The family folder.
+	 */
+	private function swap( string $tmp, string $dest ): bool {
+		if ( ! is_dir( $dest ) ) {
+			return rename( $tmp, $dest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Atomic, inside our own folder.
+		}
+		$old = $dest . '.old-' . wp_generate_password( 8, false );
+		if ( ! rename( $dest, $old ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- As above.
+			return false;
+		}
+		if ( ! rename( $tmp, $dest ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- As above.
+			rename( $old, $dest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Put the old family back.
+			return false;
+		}
+		$this->filesystem()->delete( $old, true );
+		return true;
+	}
+
+	/**
+	 * The stored map, always an array.
+	 *
+	 * @return array<string,array<string,mixed>>
+	 */
+	private function map(): array {
+		$map = get_option( self::OPTION, array() );
+		return is_array( $map ) ? $map : array();
+	}
+
+	/**
+	 * WP_Filesystem_Direct, which needs no credentials.
+	 */
+	private function filesystem(): WP_Filesystem_Direct {
+		if ( null === $this->fs ) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+			require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+			// Core defines these in WP_Filesystem(), which we don't call.
+			if ( ! defined( 'FS_CHMOD_FILE' ) ) {
+				define( 'FS_CHMOD_FILE', 0644 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- Core's own constant.
+			}
+			if ( ! defined( 'FS_CHMOD_DIR' ) ) {
+				define( 'FS_CHMOD_DIR', 0755 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- Core's own constant.
+			}
+			$this->fs = new WP_Filesystem_Direct( null );
+		}
+		return $this->fs;
+	}
+}
