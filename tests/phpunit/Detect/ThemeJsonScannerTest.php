@@ -9,6 +9,9 @@ namespace Performant\LocalFonts\Tests\Detect;
 
 use Performant\LocalFonts\Detect\ThemeJsonScanner;
 use Performant\LocalFonts\Tests\Lab\GoogleFontsStub;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
 use WP_Theme_JSON_Resolver;
 use WP_UnitTestCase;
 
@@ -31,10 +34,13 @@ class ThemeJsonScannerTest extends WP_UnitTestCase {
 		parent::set_up();
 		$this->stub = GoogleFontsStub::install();
 		WP_Theme_JSON_Resolver::clean_cached_data();
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server(); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Core's REST server global.
+		do_action( 'rest_api_init', $GLOBALS['wp_rest_server'] ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook.
 	}
 
 	public function tear_down() {
 		remove_all_filters( 'wp_theme_json_data_user' );
+		$GLOBALS['wp_rest_server'] = null; // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Core's REST server global.
 		WP_Theme_JSON_Resolver::clean_cached_data();
 		$this->stub->uninstall();
 		parent::tear_down();
@@ -125,8 +131,8 @@ class ThemeJsonScannerTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * WordPress strips font families from saved user global styles, so the user data is supplied by the
-	 * wp_theme_json_data_user filter, which runs before get_raw_data(). The test covers scan_site()'s wiring.
+	 * Supplies user data through the wp_theme_json_data_user filter, so scan_site()'s wiring is tested without
+	 * depending on what a REST save keeps. The REST route itself is covered by the tests below.
 	 */
 	public function test_scan_site_reads_user_global_styles_after_the_theme_with_origin_user() {
 		$user_styles = array(
@@ -168,5 +174,122 @@ class ThemeJsonScannerTest extends WP_UnitTestCase {
 		// The theme's rows come first; the user's are last.
 		$this->assertSame( 'user', end( $finds )['origin'] );
 		$this->assertSame( array(), $this->stub->requests() );
+	}
+
+	/**
+	 * Saves global styles through the Site Editor's route, as an administrator. On WordPress 7.2 the saved
+	 * fontFamilies are kept, so the Google face is found with origin user.
+	 */
+	public function test_global_styles_saved_through_the_rest_route_keep_the_google_face_with_origin_user() {
+		$this->act_as_admin();
+		$post_id = WP_Theme_JSON_Resolver::get_user_global_styles_post_id();
+
+		$response = $this->rest(
+			'POST',
+			'/wp/v2/global-styles/' . $post_id,
+			array(
+				'settings' => array(
+					'typography' => array(
+						'fontFamilies' => array(
+							'custom' => array(
+								array(
+									'fontFamily' => 'Lora',
+									'name'       => 'Lora',
+									'slug'       => 'lora',
+									'fontFace'   => array(
+										array(
+											'src'        => self::GOOGLE_FILE,
+											'fontFamily' => 'Lora',
+											'fontStyle'  => 'normal',
+											'fontWeight' => '400',
+										),
+									),
+								),
+							),
+						),
+					),
+				),
+			)
+		);
+		$this->assertSame( 200, $response->get_status() );
+
+		WP_Theme_JSON_Resolver::clean_cached_data();
+		$user_rows = array_values(
+			array_filter( ThemeJsonScanner::scan_site(), static fn( array $row ): bool => 'user' === $row['origin'] )
+		);
+		$this->assertSame(
+			array(
+				array(
+					'family' => 'Lora',
+					'slug'   => 'lora',
+					'src'    => self::GOOGLE_FILE,
+					'origin' => 'user',
+				),
+			),
+			$user_rows
+		);
+		$this->assertSame( array(), $this->stub->requests() );
+	}
+
+	/**
+	 * A Font Library install (wp_font_family and wp_font_face posts) with an uploads src is not a Google
+	 * font, so scan_site() reports nothing for it.
+	 */
+	public function test_font_library_install_with_an_uploads_src_is_not_found() {
+		$this->act_as_admin();
+
+		$family = $this->rest(
+			'POST',
+			'/wp/v2/font-families',
+			array(
+				'font_family_settings' => wp_json_encode(
+					array(
+						'fontFamily' => 'Probe Sans',
+						'name'       => 'Probe Sans',
+						'slug'       => 'probe-sans',
+					)
+				),
+			)
+		);
+		$this->assertSame( 201, $family->get_status() );
+
+		$face = $this->rest(
+			'POST',
+			'/wp/v2/font-families/' . $family->get_data()['id'] . '/font-faces',
+			array(
+				'font_face_settings' => wp_json_encode(
+					array(
+						'fontFamily' => 'Probe Sans',
+						'fontStyle'  => 'normal',
+						'fontWeight' => '400',
+						'src'        => 'http://example.org/wp-content/uploads/fonts/probe-sans.woff2',
+					)
+				),
+			)
+		);
+		$this->assertSame( 201, $face->get_status() );
+
+		WP_Theme_JSON_Resolver::clean_cached_data();
+		$this->assertSame( array(), ThemeJsonScanner::scan_site() );
+		$this->assertSame( array(), $this->stub->requests() );
+	}
+
+	private function act_as_admin(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	/**
+	 * Sends a REST request in-process.
+	 *
+	 * @param string               $method HTTP method.
+	 * @param string               $route  Route, such as /wp/v2/font-families.
+	 * @param array<string, mixed> $params Request parameters.
+	 */
+	private function rest( string $method, string $route, array $params ): WP_REST_Response {
+		$request = new WP_REST_Request( $method, $route );
+		foreach ( $params as $name => $value ) {
+			$request->set_param( $name, $value );
+		}
+		return rest_do_request( $request );
 	}
 }

@@ -13,6 +13,8 @@ use WP_Theme_JSON_Resolver;
  * Reads theme data only: no request and no page load. Runs inside a Scan.
  *
  * WordPress's Font Library installs point at files under uploads, not at Google, so they are not found here.
+ * Seen on WordPress 7.2: a Font Library install is stored as wp_font_family and wp_font_face posts,
+ * and get_user_data() does not return it.
  */
 final class ThemeJsonScanner {
 
