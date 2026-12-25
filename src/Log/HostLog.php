@@ -81,6 +81,29 @@ final class HostLog {
 	}
 
 	/**
+	 * Adds every row whose key is not there yet, in one write (none when nothing is new).
+	 *
+	 * @param array<int, array{0: string, 1: string, 2: string}> $entries  Host, state and source of each.
+	 * @param string                                             $page_url The page they were seen on.
+	 * @return int How many rows were added.
+	 */
+	public function add_all_if_new( array $entries, string $page_url ): int {
+		$rows  = $this->stored();
+		$added = 0;
+		foreach ( $entries as list( $host, $state, $source ) ) {
+			$key = self::key( $host, $state, $source );
+			if ( ! isset( $rows[ $key ] ) ) {
+				$rows[ $key ] = $this->new_row( $host, $state, $source, $page_url );
+				++$added;
+			}
+		}
+		if ( $added ) {
+			$this->save( $rows );
+		}
+		return $added;
+	}
+
+	/**
 	 * Every row, most recently seen first.
 	 *
 	 * @return array<int,array<string,mixed>>

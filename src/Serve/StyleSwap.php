@@ -37,9 +37,7 @@ final class StyleSwap {
 	 * Adds the filters, unless no family is stored yet.
 	 */
 	public function register(): void {
-		// From the autoloaded options, not get_option(): a site that never ran a Scan has no row, and that read is a query.
-		$autoloaded = wp_load_alloptions();
-		if ( empty( $autoloaded[ FontStore::OPTION ] ) || ! maybe_unserialize( $autoloaded[ FontStore::OPTION ] ) ) {
+		if ( ! $this->store->has_families() ) {
 			return;
 		}
 		add_filter( 'style_loader_src', array( $this, 'swap_style' ) );
