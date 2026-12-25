@@ -117,6 +117,15 @@ final class FontStore {
 	}
 
 	/**
+	 * Whether any family is stored. Reads the autoloaded options, not get_option(): a site that never ran a
+	 * Scan has no row, and that read would be a query.
+	 */
+	public function has_families(): bool {
+		$autoloaded = wp_load_alloptions();
+		return ! empty( $autoloaded[ self::OPTION ] ) && (bool) maybe_unserialize( $autoloaded[ self::OPTION ] );
+	}
+
+	/**
 	 * The local URL for a stored Google stylesheet URL (with ?ver=) or file URL, else null.
 	 *
 	 * @param string $google_url A Google CSS or font file URL.
