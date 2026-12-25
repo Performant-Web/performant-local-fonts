@@ -1,0 +1,276 @@
+<?php
+/**
+ * Covers Scan\ScanJob: the batched, resumable Scan (SPEC F1, F2, F3, §9 component 7, §10, §12).
+ *
+ * @package Performant\LocalFonts
+ */
+
+namespace Performant\LocalFonts\Tests\Scan;
+
+use Performant\LocalFonts\Detect\GoogleUrl;
+use Performant\LocalFonts\Lifecycle;
+use Performant\LocalFonts\Log\HostLog;
+use Performant\LocalFonts\Scan\PageSampler;
+use Performant\LocalFonts\Scan\ScanJob;
+use Performant\LocalFonts\Store\FontStore;
+use Performant\LocalFonts\Tests\Lab\GoogleFontsStub;
+use WP_Error;
+use WP_UnitTestCase;
+
+/**
+ * The fixture theme is active; GoogleFontsStub answers Google, and a filter here answers the site's own pages.
+ */
+class ScanJobTest extends WP_UnitTestCase {
+
+	const INTER = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap';
+
+	// What the fixture theme's wp_head prints, less the enqueued Inter link (SPEC §8).
+	// phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet -- Page HTML for the loopback stub.
+	const FIXTURE_HTML = '<html><head><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+		. '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:ital@0;1&display=swap">'
+		. '<style>@import url(https://fonts.googleapis.com/css2?family=Roboto+Mono);</style></head><body></body></html>';
+	// phpcs:enable WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet
+
+	/**
+	 * The HTML every page answers with, or a WP_Error.
+	 *
+	 * @var string|WP_Error
+	 */
+	private $page = self::FIXTURE_HTML;
+
+	/**
+	 * The Google stand-in.
+	 *
+	 * @var GoogleFontsStub
+	 */
+	private $stub;
+
+	public function set_up() {
+		parent::set_up();
+		( new FontStore() )->delete_all();
+		delete_option( ScanJob::OPTION );
+		delete_option( HostLog::OPTION );
+		_set_cron_array( array() );
+		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- A fresh style registry per test.
+		add_filter( 'pre_http_request', array( $this, 'answer_page' ), 20, 3 );
+		$this->stub = GoogleFontsStub::install();
+	}
+
+	public function tear_down() {
+		$this->stub->uninstall();
+		( new FontStore() )->delete_all();
+		if ( is_dir( Lifecycle::folder() ) ) {
+			wp_delete_file( Lifecycle::folder() . '/index.php' );
+			rmdir( Lifecycle::folder() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Test cleanup.
+		}
+		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As above.
+		parent::tear_down();
+	}
+
+	/**
+	 * The site's own pages, answered after the Google stub (which blocks every other host).
+	 *
+	 * @param false|array|WP_Error $preempt Passed on for other hosts.
+	 * @param array                $args    Unused.
+	 * @param string               $url     The request URL.
+	 * @return false|array|WP_Error
+	 */
+	public function answer_page( $preempt, $args, $url ) {
+		unset( $args );
+		if ( wp_parse_url( $url, PHP_URL_HOST ) !== wp_parse_url( home_url(), PHP_URL_HOST ) ) {
+			return $preempt;
+		}
+		if ( is_wp_error( $this->page ) ) {
+			return $this->page;
+		}
+		return array(
+			'headers'  => array(),
+			'body'     => $this->page,
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+
+	private function fixture_theme(): void {
+		switch_theme( 'perffonts-fixture' );
+		// require, not require_once: the hooks are rolled back after each test, the included-file list is not.
+		require get_stylesheet_directory() . '/functions.php';
+	}
+
+	private function stored_families(): array {
+		$families = array();
+		foreach ( ( new FontStore() )->all() as $entry ) {
+			$families = array_merge( $families, (array) $entry['families'] );
+		}
+		sort( $families );
+		return $families;
+	}
+
+	private function rows_with_state( string $state ): array {
+		return array_values( array_filter( ( new HostLog() )->rows(), static fn( array $row ): bool => $state === $row['state'] ) );
+	}
+
+	private function run_batches_until_done( string $id ): array {
+		$job = new ScanJob();
+		for ( $i = 0; $i < 50; $i++ ) {
+			if ( 'running' !== $job->status()['status'] ) {
+				break;
+			}
+			$job->run_batch( $id );
+		}
+		return $job->status();
+	}
+
+	public function test_run_all_finds_and_stores_the_three_fixture_families() {
+		$this->fixture_theme();
+
+		$state = ( new ScanJob() )->run_all();
+
+		$this->assertSame( 'done', $state['status'] );
+		$this->assertSame( array( 'Inter', 'Lora', 'Roboto Mono' ), $this->stored_families() );
+		$this->assertContains(
+			array(
+				'type'  => 'enqueue',
+				'where' => 'perffonts-fixture-inter',
+			),
+			$state['finds'][ GoogleUrl::hash( self::INTER ) ]['sources']
+		);
+		$by_type = array();
+		foreach ( $state['finds'] as $find ) {
+			foreach ( $find['sources'] as $source ) {
+				$by_type[ $source['type'] ] = $find['families'];
+			}
+		}
+		$this->assertSame( array( 'Lora' ), $by_type['link'] );
+		$this->assertSame( array( 'Roboto Mono' ), $by_type['import'] );
+		$this->assertSame( '', $state['message'] );
+		$this->assertFalse( wp_load_alloptions()[ ScanJob::OPTION ] ?? false, 'The Scan state is not autoloaded.' );
+	}
+
+	public function test_start_while_a_job_runs_returns_an_error_and_schedules_nothing_more() {
+		$job = new ScanJob();
+		$id  = $job->start();
+		$this->assertIsString( $id );
+		$this->assertSame( 1, $this->count_events() );
+
+		$second = $job->start();
+
+		$this->assertWPError( $second );
+		$this->assertSame( 'perffonts_scan_running', $second->get_error_code() );
+		$this->assertSame( 1, $this->count_events() );
+		$this->assertSame( $id, $job->status()['id'] );
+	}
+
+	public function test_a_lost_job_older_than_ten_minutes_can_be_replaced() {
+		$job   = new ScanJob();
+		$first = $job->start();
+		$state = $job->status();
+
+		$state['updated'] = time() - 11 * MINUTE_IN_SECONDS;
+		update_option( ScanJob::OPTION, $state, false );
+
+		$this->assertNotSame( $first, $job->start() );
+	}
+
+	public function test_failed_loopback_still_completes_from_the_static_sources() {
+		$this->fixture_theme();
+		$this->page = new WP_Error( 'http_request_failed', 'cURL error 7: Failed to connect' );
+
+		$state = ( new ScanJob() )->run_all();
+
+		$this->assertSame( 'done', $state['status'] );
+		$this->assertSame( array( 'Inter' ), $this->stored_families() );
+		$this->assertStringContainsString( PageSampler::FAILURE_TEXT, $state['message'] );
+		$this->assertStringContainsString( 'cURL error 7: Failed to connect', $state['message'] );
+		$this->assertSame( 'failed', $state['pages'][0]['status'] );
+	}
+
+	public function test_no_google_font_ends_with_no_google_fonts_found_and_stores_nothing() {
+		$this->page = '<html><head><title>Plain</title></head><body></body></html>';
+
+		$state = ( new ScanJob() )->run_all();
+
+		$this->assertSame( 'done', $state['status'] );
+		$this->assertSame( ScanJob::NO_FONTS, $state['message'], wp_json_encode( array( $state['finds'], $state['files'] ) ) );
+		$this->assertSame( array(), get_option( FontStore::OPTION, array() ) );
+	}
+
+	public function test_core_open_sans_counts_only_when_something_enqueues_it() {
+		$this->page = '<html></html>';
+		// wp_enqueue_style() with no src would not register the handle, so register it first.
+		wp_register_style( 'perffonts-test-uses-open-sans', false, array( 'open-sans' ), '1' );
+		wp_enqueue_style( 'perffonts-test-uses-open-sans' );
+
+		$state = ( new ScanJob() )->run_all();
+
+		$wheres = array();
+		foreach ( $state['finds'] as $find ) {
+			$wheres[] = $find['sources'][0]['where'];
+		}
+		$this->assertSame( array( 'open-sans' ), $wheres );
+	}
+
+	public function test_local_stylesheet_file_with_a_google_import_is_logged_by_its_path() {
+		$src = plugins_url( 'tests/fixtures/css/imports-google.css', PERFFONTS_FILE );
+		wp_register_style( 'perffonts-test-import', $src, array(), '1' );
+		$this->page = '<html></html>';
+
+		( new ScanJob() )->run_all();
+
+		$rows = $this->rows_with_state( HostLog::STATE_STYLESHEET );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( substr( (string) wp_parse_url( $src, PHP_URL_PATH ), strlen( (string) wp_parse_url( content_url( '/' ), PHP_URL_PATH ) ) ), $rows[0]['source'] );
+		$this->assertStringEndsWith( '/tests/fixtures/css/imports-google.css', $rows[0]['source'] );
+	}
+
+	public function test_a_scan_interrupted_after_the_second_batch_resumes_to_the_same_result() {
+		$this->fixture_theme();
+		$whole = ( new ScanJob() )->run_all();
+		( new FontStore() )->delete_all();
+		delete_option( ScanJob::OPTION );
+
+		$job = new ScanJob();
+		$id  = $job->start();
+		$job->run_batch( $id );
+		$job->run_batch( $id );
+		$after_second = $job->status();
+		$job->run_batch( $id );
+		// The third batch's save is lost: the next run starts from the state after the second batch.
+		update_option( ScanJob::OPTION, $after_second, false );
+		$resumed = $this->run_batches_until_done( $id );
+
+		$this->assertSame( 'done', $resumed['status'] );
+		$this->assertSame( $whole['finds'], $resumed['finds'] );
+		$this->assertSame( $whole['message'], $resumed['message'] );
+		$this->assertSame( array_keys( $whole['results'] ), array_keys( $resumed['results'] ) );
+		$this->assertSame( array( 'Inter', 'Lora', 'Roboto Mono' ), $this->stored_families() );
+	}
+
+	public function test_web_font_loader_and_typekit_give_their_log_rows() {
+		// phpcs:disable WordPress.WP.EnqueuedResources -- Page HTML for the loopback stub.
+		$this->page = '<html><head><script src="https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js"></script>'
+			. '<link rel="stylesheet" href="https://use.typekit.net/abc1234.css"></head></html>';
+		// phpcs:enable WordPress.WP.EnqueuedResources
+
+		( new ScanJob() )->run_all();
+
+		$loader = $this->rows_with_state( HostLog::STATE_WEB_FONT_LOADER );
+		$other  = $this->rows_with_state( HostLog::STATE_OTHER );
+		$this->assertCount( 1, $loader );
+		$this->assertSame( 'ajax.googleapis.com', $loader[0]['host'] );
+		$this->assertCount( 1, $other );
+		$this->assertSame( 'use.typekit.net', $other[0]['host'] );
+	}
+
+	private function count_events(): int {
+		$count = 0;
+		foreach ( (array) _get_cron_array() as $hooks ) {
+			$count += count( $hooks[ ScanJob::HOOK ] ?? array() );
+		}
+		return $count;
+	}
+}
