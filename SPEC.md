@@ -171,7 +171,7 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 | 12 | `Serve\HtmlSwap` | Output buffer on front-end HTML that contains a Google font host: swap or remove, record new hosts | HtmlScanner, FontStore, HostLog |
 | 13 | `Serve\Preload` | Print the owner's chosen preloads on pages using that family | FontStore |
 | 14 | `Log\HostLog` | The font host log (capped), written only when a row changes | WordPress options |
-| 15 | `Admin\FontsScreen` | Settings → Local Fonts: status, Scan, families, preload, log | C3, C4 |
+| 15 | `Admin\FontsScreen` | Settings → Local Fonts: status, Scan, families, preload, log; its REST routes in `Admin\FontsRest` | C3, C4 |
 | 16 | `Cli\Command` | `wp local-fonts` | ScanJob, FontStore |
 
 **Data:**
