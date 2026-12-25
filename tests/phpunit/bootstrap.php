@@ -45,6 +45,14 @@ tests_add_filter(
 	}
 );
 
+// The fixture theme (SPEC §8) for tests to switch_theme() to.
+tests_add_filter(
+	'muplugins_loaded',
+	static function () {
+		register_theme_directory( __DIR__ . '/../fixtures/themes' );
+	}
+);
+
 require $perffonts_tests_dir . '/includes/bootstrap.php';
 
 // get_plugin_data() for the header tests.
