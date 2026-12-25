@@ -28,6 +28,13 @@ final class Plugin {
 		}
 		self::$booted = true;
 
+		add_action(
+			Scan\ScanJob::HOOK,
+			static function ( $id ): void {
+				( new Scan\ScanJob() )->run_batch( (string) $id );
+			}
+		);
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
