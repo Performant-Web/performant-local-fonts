@@ -35,4 +35,7 @@ if ( ! Performant\LocalFonts\Requirements::are_met( PHP_VERSION, get_bloginfo( '
 require_once __DIR__ . '/src/Autoloader.php';
 Performant\LocalFonts\Autoloader::register( __DIR__ . '/src' );
 
+register_activation_hook( PERFFONTS_FILE, array( 'Performant\\LocalFonts\\Lifecycle', 'activate' ) );
+register_deactivation_hook( PERFFONTS_FILE, array( 'Performant\\LocalFonts\\Lifecycle', 'deactivate' ) );
+
 add_action( 'plugins_loaded', array( Performant\LocalFonts\Plugin::class, 'boot' ) );
