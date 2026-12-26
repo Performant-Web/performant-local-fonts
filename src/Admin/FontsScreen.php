@@ -67,6 +67,7 @@ final class FontsScreen {
 					'nonce'   => wp_create_nonce( 'wp_rest' ),
 					'confirm' => __( 'Delete every font file the plugin stored? Your pages will load Google fonts from Google again until you Scan.', 'performant-local-fonts' ),
 					'tooMany' => __( 'Choose up to two font files.', 'performant-local-fonts' ),
+					'copied'  => __( 'Copied', 'performant-local-fonts' ),
 				)
 			) . ';',
 			'before'
@@ -98,6 +99,7 @@ final class FontsScreen {
 			$this->host_log( $log );
 			$this->actions( $scan );
 		}
+		$this->diagnostics();
 		echo '</div>';
 	}
 
@@ -118,20 +120,9 @@ final class FontsScreen {
 	 * @param FontStore           $store The store.
 	 */
 	private function status_header( array $scan, HostLog $log, FontStore $store ): void {
-		$failed   = $this->failed_families( $scan );
-		$finished = (int) ( $scan['finished'] ?? 0 );
-		if ( 'failed' === $scan['status'] || ( ! $store->writable() && array() !== $scan['finds'] ) ) {
-			$cause = '' !== (string) $scan['message'] ? (string) $scan['message'] : ( $failed[0]['cause'] ?? __( 'The Scan did not finish.', 'performant-local-fonts' ) );
-			$fix   = $store->writable() ? '' : ' ' . __( 'Make the folder writable by the web server, or ask your host.', 'performant-local-fonts' );
-			$this->header( 'notice-error', __( 'Scan failed', 'performant-local-fonts' ), $cause . $fix );
-		} elseif ( 'done' === $scan['status'] && $log->has_removed_since( (int) $scan['finished'] ) ) {
-			$this->header( 'notice-warning', __( 'New Google font found: Scan again', 'performant-local-fonts' ), '' );
-		} elseif ( array() !== $failed || array() !== $log->open_rows() ) {
-			$this->header( 'notice-warning', __( 'Some fonts not replaced', 'performant-local-fonts' ), __( 'See the table below for each one and what to do.', 'performant-local-fonts' ) );
-		} elseif ( 'done' === $scan['status'] ) {
-			/* translators: %s: date and time of the last Scan, in the site's timezone. */
-			$text = sprintf( __( 'Fonts served locally; no Google font host seen since %s', 'performant-local-fonts' ), (string) wp_date( 'j M Y, H:i', $finished ) );
-			$this->header( 'notice-success', $text, '' );
+		$state = Diagnostics::header_state( $scan, $log, $store );
+		if ( null !== $state ) {
+			$this->header( $state[0], $state[1], $state[2] );
 		}
 	}
 
@@ -203,16 +194,6 @@ final class FontsScreen {
 		if ( $store->map_bytes() > 2048 ) {
 			echo '<p>' . esc_html__( 'The list of stored fonts is over 2 KB, which slows every page a little. Remove fonts you no longer use.', 'performant-local-fonts' ) . '</p>';
 		}
-	}
-
-	/**
-	 * Failed results of the last Scan.
-	 *
-	 * @param array<string,mixed> $scan The last Scan.
-	 * @return array<int,array<string,mixed>>
-	 */
-	private function failed_families( array $scan ): array {
-		return array_values( array_filter( (array) $scan['results'], static fn( $r ): bool => 'failed' === ( $r['state'] ?? '' ) ) );
 	}
 
 	/**
@@ -323,5 +304,16 @@ final class FontsScreen {
 	private function actions( array $scan ): void {
 		echo '<p><button type="button" class="button button-primary" data-perffonts="scan"' . ( 'running' === $scan['status'] ? ' disabled' : '' ) . '>' . esc_html__( 'Scan', 'performant-local-fonts' ) . '</button> ';
 		echo '<button type="button" class="button" data-perffonts="remove">' . esc_html__( 'Remove all local fonts', 'performant-local-fonts' ) . '</button></p>';
+	}
+
+	/**
+	 * Copy diagnostics (CORE C8): readable without JavaScript; the button only copies.
+	 */
+	private function diagnostics(): void {
+		echo '<h2>' . esc_html__( 'Copy diagnostics', 'performant-local-fonts' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Paste this when you ask for help. Nothing is sent anywhere by this plugin.', 'performant-local-fonts' ) . '</p>';
+		echo '<textarea id="perffonts-diagnostics" class="large-text code" rows="12" readonly>' . esc_textarea( ( new Diagnostics() )->text() ) . '</textarea>';
+		echo '<p><button type="button" class="button" data-perffonts="copy">' . esc_html__( 'Copy', 'performant-local-fonts' ) . '</button> ';
+		echo '<span id="perffonts-copied" aria-live="polite"></span></p>';
 	}
 }

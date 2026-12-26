@@ -76,6 +76,13 @@
 					button.disabled = false;
 					showError( error );
 				} );
+		} else if ( action === 'copy' ) {
+			var box = document.getElementById( 'perffonts-diagnostics' );
+			navigator.clipboard.writeText( box.value ).then( function () {
+				document.getElementById( 'perffonts-copied' ).textContent = cfg.copied;
+			} ).catch( function () {
+				box.select();
+			} );
 		} else if ( action === 'remove' && window.confirm( cfg.confirm ) ) {
 			call( 'DELETE', '/families' ).then( function () {
 				window.location.reload();
