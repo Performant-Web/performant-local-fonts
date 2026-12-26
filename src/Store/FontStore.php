@@ -9,6 +9,7 @@ namespace Performant\LocalFonts\Store;
 
 use Performant\LocalFonts\Detect\GoogleUrl;
 use Performant\LocalFonts\Lifecycle;
+use Performant\LocalFonts\Serve\Preload;
 use WP_Filesystem_Direct;
 
 /**
@@ -18,6 +19,11 @@ use WP_Filesystem_Direct;
 final class FontStore {
 
 	const OPTION = 'perffonts_map';
+
+	/**
+	 * The most the autoloaded map and settings may take, in bytes (SPEC §10), with 10 families stored.
+	 */
+	const AUTOLOAD_BUDGET = 3072;
 
 	private const SILENCE = "<?php\n// Silence is golden.\n";
 
@@ -236,10 +242,29 @@ final class FontStore {
 	}
 
 	/**
-	 * Size of the autoloaded map as JSON (SPEC §10 keeps it under 2 KB).
+	 * Size of the autoloaded map as JSON.
 	 */
 	public function map_bytes(): int {
 		return strlen( (string) wp_json_encode( $this->map() ) );
+	}
+
+	/**
+	 * Bytes the map and the settings take as stored, which load on every request.
+	 *
+	 * SPEC §10 keeps this within AUTOLOAD_BUDGET with 10 families stored.
+	 */
+	public function autoload_bytes(): int {
+		return $this->stored_size( self::OPTION ) + $this->stored_size( Preload::OPTION );
+	}
+
+	/**
+	 * An option's stored size, as update_option() writes it. Zero when the option is absent.
+	 *
+	 * @param string $name Option name.
+	 */
+	private function stored_size( string $name ): int {
+		$value = get_option( $name, null );
+		return null === $value ? 0 : strlen( maybe_serialize( $value ) );
 	}
 
 	/**
