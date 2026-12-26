@@ -42,6 +42,7 @@ final class Plugin {
 
 		( new Admin\FontsRest() )->register();
 		( new Admin\FontsScreen() )->register();
+		( new Admin\Diagnostics() )->register();
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'local-fonts', new Cli\Command() );
