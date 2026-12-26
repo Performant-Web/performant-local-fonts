@@ -106,3 +106,4 @@ Go to Settings → Local Fonts, press Copy diagnostics, and paste the block into
 * Copy diagnostics: a plain-text support block on the screen and in Site Health → Info. Nothing is sent anywhere.
 * "Keep fonts and settings when the plugin is deleted" on Settings → Local Fonts. Unticked by default; deleting the plugin removes its fonts and settings unless it is ticked.
 * Readme: what the plugin does, what it does not catch, and the external service it uses.
+* Once a Scan has stored a font, enqueued Google font stylesheets, preconnect hints and theme.json font faces are swapped for the local copies at render time.
