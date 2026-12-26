@@ -11,6 +11,7 @@ use Performant\LocalFonts\Admin\FontsScreen;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Scan\PageSampler;
 use Performant\LocalFonts\Scan\ScanJob;
+use Performant\LocalFonts\Serve\Preload;
 use Performant\LocalFonts\Store\FontStore;
 use WP_UnitTestCase;
 
@@ -110,6 +111,28 @@ class FontsScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 1, substr_count( $html, 'data-perffonts="scan"' ) );
 		$this->assertStringContainsString( 'fonts.googleapis.com and fonts.gstatic.com', $html );
 		$this->assertSame( 0, $this->http );
+	}
+
+	/**
+	 * The keep-data checkbox's opening tag.
+	 *
+	 * @param string $html The screen's HTML.
+	 */
+	private function keep_data_input( string $html ): string {
+		preg_match( '/<input[^>]*name="keep_data"[^>]*>/', $html, $match );
+		return $match[0] ?? '';
+	}
+
+	public function test_keep_data_checkbox_renders_unticked_on_a_fresh_install(): void {
+		$input = $this->keep_data_input( $this->html() );
+		$this->assertNotSame( '', $input );
+		$this->assertStringNotContainsString( 'checked', $input );
+	}
+
+	public function test_keep_data_checkbox_renders_ticked_when_the_setting_is_true(): void {
+		update_option( Preload::OPTION, array( 'keep_data' => true ), true );
+		$this->scan();
+		$this->assertStringContainsString( 'checked', $this->keep_data_input( $this->html() ) );
 	}
 
 	public function test_failed_scan_is_red(): void {

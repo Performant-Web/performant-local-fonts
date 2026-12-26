@@ -20,3 +20,4 @@ Performant Local Fonts is in development and not yet released.
 * The Scan runs as a resumable background job: it reads enqueued styles, theme.json, local stylesheet files and up to 10 of your pages, logs what it cannot replace, then downloads one Google stylesheet per step.
 * Settings → Local Fonts: status header, Scan with progress you can leave and resume, the families table with Re-fetch, the preload picker, the font host log and Remove all local fonts.
 * Copy diagnostics: a plain-text support block on the screen and in Site Health → Info. Nothing is sent anywhere.
+* "Keep fonts and settings when the plugin is deleted" on Settings → Local Fonts. Unticked by default; deleting the plugin removes its fonts and settings unless it is ticked.

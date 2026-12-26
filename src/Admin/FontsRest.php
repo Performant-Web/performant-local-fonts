@@ -78,12 +78,15 @@ final class FontsRest {
 				'callback'            => array( $this, 'save_settings' ),
 				'permission_callback' => $can,
 				'args'                => array(
-					'preload' => array(
+					'preload'   => array(
 						'type'        => 'array',
-						'required'    => true,
 						'maxItems'    => Preload::MAX,
 						'uniqueItems' => true,
 						'items'       => array( 'type' => 'string' ),
+					),
+					'keep_data' => array(
+						'type'              => 'boolean',
+						'validate_callback' => static fn( $value ): bool => is_bool( $value ),
 					),
 				),
 			)
@@ -169,17 +172,35 @@ final class FontsRest {
 	}
 
 	/**
-	 * POST /settings.
+	 * POST /settings. Each key is optional, and saving one never resets the other (keep_data is read by Lifecycle).
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function save_settings( WP_REST_Request $request ) {
-		$saved = ( new Preload( new FontStore() ) )->save( (array) $request['preload'] );
-		if ( is_wp_error( $saved ) ) {
-			return $saved;
+		if ( null !== $request->get_param( 'preload' ) ) {
+			$saved = ( new Preload( new FontStore() ) )->save( (array) $request->get_param( 'preload' ) );
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
+		}
+		if ( null !== $request->get_param( 'keep_data' ) ) {
+			self::store_setting( 'keep_data', (bool) $request->get_param( 'keep_data' ) );
 		}
 		$settings = get_option( Preload::OPTION, array() );
 		return new WP_REST_Response( is_array( $settings ) ? $settings : array(), 200 );
+	}
+
+	/**
+	 * Sets one key of the perffonts_settings option and keeps the others.
+	 *
+	 * @param string $key   The key.
+	 * @param mixed  $value The value.
+	 */
+	private static function store_setting( string $key, $value ): void {
+		$settings         = get_option( Preload::OPTION, array() );
+		$settings         = is_array( $settings ) ? $settings : array();
+		$settings[ $key ] = $value;
+		update_option( Preload::OPTION, $settings, true );
 	}
 }
