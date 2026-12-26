@@ -287,4 +287,58 @@ class ScanJobTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Inter' ), $entry['families'] );
 		$this->assertSame( 'stored', $state['results'][ md5( $file ) ]['state'] );
 	}
+
+	public function test_a_site_style_depending_on_wp_editor_font_keeps_its_google_url() {
+		$this->page = '<html></html>';
+		wp_register_style( 'perffonts-test-uses-editor-font', false, array( 'wp-editor-font' ), '1' );
+		wp_enqueue_style( 'perffonts-test-uses-editor-font' );
+
+		$state = ( new ScanJob() )->run_all();
+
+		$wheres = array();
+		foreach ( $state['finds'] as $find ) {
+			$wheres[] = $find['sources'][0]['where'];
+		}
+		$this->assertSame( array( 'wp-editor-font' ), $wheres );
+	}
+
+	public function test_wp_editor_font_is_not_found_when_nothing_depends_on_it() {
+		$this->page = '<html></html>';
+
+		$state = ( new ScanJob() )->run_all();
+
+		$this->assertSame( array(), $state['finds'] );
+	}
+
+	public function test_one_batch_runs_exactly_one_unit() {
+		$this->page = '<html></html>';
+		$job        = new ScanJob();
+		$id         = $job->start();
+
+		$job->run_batch( $id );
+
+		$this->assertSame( 1, $job->status()['step'] );
+	}
+
+	public function test_a_folder_that_cannot_be_written_ends_the_scan_failed() {
+		$this->page = self::FIXTURE_HTML;
+		( new FontStore() )->delete_all();
+		if ( is_dir( Lifecycle::folder() ) ) {
+			wp_delete_file( Lifecycle::folder() . '/index.php' );
+			rmdir( Lifecycle::folder() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Test setup.
+		}
+		file_put_contents( Lifecycle::folder(), 'a file, not a folder' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Test setup.
+
+		$state = ( new ScanJob() )->run_all();
+		wp_delete_file( Lifecycle::folder() );
+
+		$this->assertSame( 'failed', $state['status'] );
+		$this->assertStringContainsString( "Can't write to wp-content/uploads/performant-local-fonts", $state['message'] );
+	}
+
+	public function test_a_normal_scan_ends_done() {
+		$this->page = self::FIXTURE_HTML;
+
+		$this->assertSame( 'done', ( new ScanJob() )->run_all()['status'] );
+	}
 }
