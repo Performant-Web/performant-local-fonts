@@ -84,7 +84,10 @@ class StyleSwapTest extends WP_UnitTestCase {
 
 	public function test_style_with_wordpress_ver_still_matches() {
 		$this->stored();
-		$this->assertStringNotContainsString( 'fonts.googleapis.com', $this->printed_ver( self::INTER, '6.0' ) );
+		$out = $this->printed_ver( self::INTER, '6.0' );
+		$this->assertStringContainsString( '<link', $out );
+		$this->assertStringContainsString( $this->store->stylesheet_url( GoogleUrl::hash( self::INTER ) ), $out );
+		$this->assertStringNotContainsString( 'fonts.googleapis.com', $out );
 	}
 
 	public function test_empty_map_registers_nothing_and_output_is_unchanged() {
