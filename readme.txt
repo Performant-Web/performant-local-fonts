@@ -18,3 +18,4 @@ Performant Local Fonts is in development and not yet released.
 = 0.1.0 =
 * In development.
 * The Scan runs as a resumable background job: it reads enqueued styles, theme.json, local stylesheet files and up to 10 of your pages, logs what it cannot replace, then downloads one Google stylesheet per step.
+* Settings → Local Fonts: status header, Scan with progress you can leave and resume, the families table with Re-fetch, the preload picker, the font host log and Remove all local fonts.

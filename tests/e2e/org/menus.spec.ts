@@ -8,7 +8,7 @@ const PLUGIN = 'performant-local-fonts/performant-local-fonts';
 
 type Entry = { key: string; label: string };
 
-const OURS: Entry[] = [];
+const OURS: Entry[] = [ { key: 'options-general.php → options-general.php?page=performant-local-fonts', label: 'Local Fonts' } ];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {
 	await page.goto( '/wp-admin/index.php' );
