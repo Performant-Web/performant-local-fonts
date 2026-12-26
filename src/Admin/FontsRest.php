@@ -146,6 +146,15 @@ final class FontsRest {
 	 * DELETE /families: pages load as before the first Scan; the host log stays (F7).
 	 */
 	public function remove_all(): WP_REST_Response {
+		return new WP_REST_Response( array( 'removed' => self::remove_all_families() ), 200 );
+	}
+
+	/**
+	 * Remove every stored family, the Scan state and the preload choices; shared with WP-CLI's clear.
+	 *
+	 * @return int How many map entries were removed.
+	 */
+	public static function remove_all_families(): int {
 		$store   = new FontStore();
 		$removed = count( $store->all() );
 		$store->delete_all();
@@ -156,7 +165,7 @@ final class FontsRest {
 			unset( $settings['preload'] );
 			update_option( Preload::OPTION, $settings, true );
 		}
-		return new WP_REST_Response( array( 'removed' => $removed ), 200 );
+		return $removed;
 	}
 
 	/**
