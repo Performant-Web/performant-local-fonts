@@ -192,7 +192,7 @@ final class HtmlSwap {
 	}
 
 	/**
-	 * Swaps a link's href, or marks it for removal. A hint is always removed.
+	 * Swaps a link's href, or marks it for removal. A hint is always removed and never logged: it loads no font (SPEC F4, F6; issue #49).
 	 *
 	 * @param WP_HTML_Tag_Processor $processor Positioned on a LINK tag.
 	 * @param array<string, mixed>  $find      Its HtmlScanner find.
