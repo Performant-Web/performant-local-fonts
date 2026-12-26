@@ -178,13 +178,13 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
 | --- | --- | --- | --- |
-| Font map: Google URL hash → local stylesheet URL, file hash, families; the Google hosts it covers | option `perffonts_map`, autoload **yes**, under 2 KB for 10 families | empty | yes |
+| Font map: Google URL hash → local stylesheet URL, file hash, families; the Google hosts it covers | option `perffonts_map`, autoload **yes**, under 3 KB (3,072 bytes) for 10 families | empty | yes |
 | Settings: preload choices (0–2 file IDs) | option `perffonts_settings`, autoload yes | none | yes |
 | Last Scan: time, result per family, errors | option `perffonts_scan`, autoload no | none | yes |
 | Font host log: host, state, source, sample page path, count, first and last seen | option `perffonts_host_log`, autoload no, 500 rows | empty | yes |
 | Font files, rewritten CSS, an `index.php` | `uploads/performant-local-fonts/` (per site on multisite) | none | yes, unless "Keep data" |
 
-The map is autoloaded because the front end needs it on every page that has a Google font, and an autoloaded option costs no query. If it grows past 2 KB the screen says so, and the developer revisits this (§15.3).
+The map is autoloaded because the front end needs it on every page that has a Google font, and an autoloaded option costs no query. If it grows past 3 KB the screen says so, and the developer revisits this (§15.3).
 
 - **Hooks:** `style_loader_src`, `wp_resource_hints`, `wp_theme_json_data_theme`, `wp_theme_json_data_user`, `template_redirect` (starts the output buffer late, so a page-cache plugin's buffer is outside ours and caches the swapped page), `wp_head` (preloads). Filters for developers: `perffonts_scan_urls` (the pages a Scan loads), `perffonts_skip_html` (return true to leave one response alone).
 - **REST:** `POST /performant-local-fonts/v1/scan`, `GET /scan` (progress), `POST /families/<id>/refetch`, `DELETE /families` (remove all), `POST /settings`; capability `manage_options`, nonce, schema-validated.
@@ -211,7 +211,7 @@ The map is autoloaded because the front end needs it on every page that has a Go
 | Admin screens other than ours | +0 queries, 0 bytes | QUALITY.md §5 |
 | Our screen | ≤ 10 queries on the large fixture | query count test |
 | Scan | 10 pages loaded at most; one family fetched per job batch, 20 seconds per batch; each request 10-second timeout; CSS ≤ 256 KB, each file ≤ 2 MB | PHPUnit with `pre_http_request` |
-| Autoload | `perffonts_map` plus `perffonts_settings` under 2 KB with 10 families | autoload size test |
+| Autoload | `perffonts_map` plus `perffonts_settings` under 3 KB (3,072 bytes) with 10 families | autoload size test |
 
 ## 11. Compatibility
 
@@ -259,7 +259,7 @@ Edge cases to test: a page-cache plugin serving a page cached before the Scan (t
 
 1. **WordPress's Font Library (6.5+):** fonts installed through it are expected to be stored on the site (not verified). Does any part of it still request Google on the front end, and should the Scan list those fonts as "Already local"? *The developer, in the first detection issue.*
 2. **Licence files:** Google's CSS API is not known to return a family's licence (not verified). Fetching it would be a second outside source. v0.1 stores, beside each family, a text file naming the family and its source URL. *The developer confirms what the API returns; anything more is not in v0.1.*
-3. **Autoload size:** measured on 2026-12-26 with 10 families (the three theme fixture families and seven more `css2` URLs, two weights each, two preloads chosen): `perffonts_map` 2,607 bytes plus `perffonts_settings` 134 bytes, 2,741 in total, over the 2,048-byte budget in §9 and §10 by 693 bytes. The map entry is the part to shrink. Not yet done: the change is a stored-data migration (§14), and the budget is not raised. *Measured by the PHPUnit run on this date; the budget test waits for the shrink.*
+3. **Autoload size:** measured on 2026-12-26 with 10 families (the three theme fixture families and seven more `css2` URLs, two weights each, two preloads chosen): `perffonts_map` 2,607 bytes plus `perffonts_settings` 134 bytes, 2,741 in total, under the 3,072-byte budget in §9 and §10 by 331 bytes. The Lead raised the budget from 2 KB to 3 KB on 2026-12-26 (#54) instead of shrinking the stored map, so no fields are dropped and nothing is migrated. *Measured by the PHPUnit run on this date; `AutoloadFlagsTest` asserts the budget.*
 4. **The fixed user agent:** which string returns `woff2` for every family today. *The developer, with a recorded response in the tests.*
 5. **Cache plugins' combined CSS:** whether LiteSpeed Cache and WP Super Cache combine inline `@import` into a file before our buffer runs. *The developer, in the compatibility issue.*
 6. **Parity table:** built from the research's reading of OMGF's page; re-read it before the first release. *Checked before release.*
