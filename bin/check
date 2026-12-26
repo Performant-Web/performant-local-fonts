@@ -312,14 +312,26 @@ check_budget() {
 "'set -e
 		w() { wp_in_stack "$@"; }
 		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
-		queries() { w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
+		# Action Scheduler deletes its migration flag when any plugin is deactivated,
+		# and the next load then schedules its migration (about 8 queries). So each
+		# side is settled first (flag complete, due cron run), and the flag is put back
+		# as it was however the script ends (document-library#208, port).
+		prev=""; had=0
+		if w option get action_scheduler_migration_status >/dev/null 2>&1; then had=1; prev=$(w option get action_scheduler_migration_status); fi
+		restore() { if [ "$had" = 1 ]; then w option update action_scheduler_migration_status "$prev" >/dev/null; else w option delete action_scheduler_migration_status >/dev/null 2>&1 || true; fi; w plugin activate performant-local-fonts $net --quiet; }
+		trap restore EXIT
+		settle() { w option update action_scheduler_migration_status complete >/dev/null; w cron event run --due-now >/dev/null; }
+		queries() { csv=$(w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv); printf "%s\n" "$csv" >&2; printf "%s\n" "$csv" | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
 		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
-		trap "w plugin activate performant-local-fonts $net --quiet" EXIT
+		settle
 		queries >/dev/null
 		on=$(lower)
+		w profile hook --all --spotlight
 		w plugin deactivate performant-local-fonts $net --skip-plugins=action-scheduler --quiet
+		settle
 		queries >/dev/null
 		off=$(lower)
+		w profile hook --all --spotlight
 		echo "front-end queries: active $on, inactive $off"
 		[ "$on" -le "$off" ]'
 	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
