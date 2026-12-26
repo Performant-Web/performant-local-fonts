@@ -259,7 +259,7 @@ Edge cases to test: a page-cache plugin serving a page cached before the Scan (t
 
 1. **WordPress's Font Library (6.5+):** fonts installed through it are expected to be stored on the site (not verified). Does any part of it still request Google on the front end, and should the Scan list those fonts as "Already local"? *The developer, in the first detection issue.*
 2. **Licence files:** Google's CSS API is not known to return a family's licence (not verified). Fetching it would be a second outside source. v0.1 stores, beside each family, a text file naming the family and its source URL. *The developer confirms what the API returns; anything more is not in v0.1.*
-3. **Autoload size:** the 2 KB estimate for 10 families is not measured. *The developer measures on the theme fixture.*
+3. **Autoload size:** measured on 2026-12-26 with 10 families (the three theme fixture families and seven more `css2` URLs, two weights each, two preloads chosen): `perffonts_map` 2,607 bytes plus `perffonts_settings` 134 bytes, 2,741 in total, over the 2,048-byte budget in §9 and §10 by 693 bytes. The map entry is the part to shrink. Not yet done: the change is a stored-data migration (§14), and the budget is not raised. *Measured by the PHPUnit run on this date; the budget test waits for the shrink.*
 4. **The fixed user agent:** which string returns `woff2` for every family today. *The developer, with a recorded response in the tests.*
 5. **Cache plugins' combined CSS:** whether LiteSpeed Cache and WP Super Cache combine inline `@import` into a file before our buffer runs. *The developer, in the compatibility issue.*
 6. **Parity table:** built from the research's reading of OMGF's page; re-read it before the first release. *Checked before release.*
