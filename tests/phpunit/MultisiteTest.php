@@ -161,20 +161,62 @@ class MultisiteTest extends WP_UnitTestCase {
 
 		// Network activation is simulated by its option only: the bootstrap already loaded the plugin file, and
 		// activate_plugin() would include it a second time.
-		$ours = array();
-		foreach ( $GLOBALS['wp_filter']['network_admin_menu']->callbacks ?? array() as $callbacks ) {
-			foreach ( $callbacks as $callback ) {
-				$target = is_array( $callback['function'] ) ? $callback['function'][0] : null;
-				if ( is_object( $target ) && str_starts_with( get_class( $target ), 'Performant\\LocalFonts\\' ) ) {
-					$ours[] = get_class( $target );
-				}
-			}
-		}
-		$this->assertSame( array(), $ours, 'Our code hooks a network admin menu.' );
+		$this->assertSame( array(), $this->our_network_admin_menu_owners(), 'Our code hooks a network admin menu.' );
 		$this->on_site(
 			$this->second,
 			fn() => $this->assertFalse( ( new FontStore() )->has_families(), 'No front-end change until this site stores a family.' )
 		);
+	}
+
+	/**
+	 * The owner of each network_admin_menu callback that is ours: a class in our namespace, or a closure defined under src/.
+	 *
+	 * @return string[]
+	 */
+	private function our_network_admin_menu_owners(): array {
+		$owners = array();
+		foreach ( $GLOBALS['wp_filter']['network_admin_menu']->callbacks ?? array() as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				$owner = $this->owner_of( $callback['function'] );
+				if ( null !== $owner ) {
+					$owners[] = $owner;
+				}
+			}
+		}
+		return $owners;
+	}
+
+	/**
+	 * Names the class or closure location that makes a callback ours, or null when it is not ours.
+	 *
+	 * @param callable $callback_fn A callback as WordPress stores it.
+	 * @return string|null
+	 */
+	private function owner_of( $callback_fn ): ?string {
+		$src = realpath( dirname( __DIR__, 2 ) . '/src' );
+		$this->assertNotFalse( $src, 'The plugin src/ folder must exist for the owner check.' );
+		$prefix = 'Performant\\LocalFonts\\';
+
+		if ( $callback_fn instanceof \Closure ) {
+			$reflection = new \ReflectionFunction( $callback_fn );
+			$scope      = $reflection->getClosureScopeClass();
+			if ( null !== $scope && str_starts_with( $scope->getName(), $prefix ) ) {
+				return $scope->getName();
+			}
+			$file = wp_normalize_path( (string) $reflection->getFileName() );
+			return str_starts_with( $file, wp_normalize_path( $src ) . '/' ) ? 'closure in ' . $file : null;
+		}
+
+		if ( is_array( $callback_fn ) && isset( $callback_fn[0] ) ) {
+			$class = is_object( $callback_fn[0] ) ? get_class( $callback_fn[0] ) : (string) $callback_fn[0];
+		} elseif ( is_string( $callback_fn ) && str_contains( $callback_fn, '::' ) ) {
+			$class = strstr( $callback_fn, '::', true );
+		} else {
+			return null;
+		}
+
+		$class = ltrim( (string) $class, '\\' );
+		return str_starts_with( $class, $prefix ) ? $class : null;
 	}
 
 	/**
