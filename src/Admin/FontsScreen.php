@@ -90,12 +90,13 @@ final class FontsScreen {
 		if ( null === $scan ) {
 			echo '<div id="perffonts-progress" hidden></div>';
 			$this->empty_state();
+			$this->settings( $store );
 		} else {
 			$this->status_header( $scan, $log, $store );
 			$this->progress( $scan );
 			$this->scan_notes( $scan, $store );
 			$this->families( $scan, $store );
-			$this->preload( $store );
+			$this->settings( $store );
 			$this->host_log( $log );
 			$this->actions( $scan );
 		}
@@ -254,23 +255,25 @@ final class FontsScreen {
 	}
 
 	/**
-	 * The preload picker (F5).
+	 * The settings form: the preload picker (F5) and Keep data on uninstall (SPEC §14). One Save button saves both.
 	 *
 	 * @param FontStore $store The store.
 	 */
-	private function preload( FontStore $store ): void {
-		$options = ( new Preload( $store ) )->options();
-		if ( array() === $options ) {
-			return;
-		}
+	private function settings( FontStore $store ): void {
+		$options  = ( new Preload( $store ) )->options();
 		$settings = get_option( Preload::OPTION, array() );
-		$chosen   = is_array( $settings ) ? (array) ( $settings['preload'] ?? array() ) : array();
-		echo '<h2>' . esc_html__( 'Preload', 'performant-local-fonts' ) . '</h2><p>' . esc_html__( 'Choose up to two font files to load first.', 'performant-local-fonts' ) . '</p><form id="perffonts-preload">';
-		foreach ( $options as $option ) {
-			$label = trim( $option['family'] . ' ' . $option['weight'] . ' ' . $option['style'] . ' ' . (string) $option['subset'] );
-			echo '<label style="display:block"><input type="checkbox" name="preload" value="' . esc_attr( $option['id'] ) . '"' . checked( in_array( $option['id'], $chosen, true ), true, false ) . '> ' . esc_html( $label ) . '</label>';
+		$settings = is_array( $settings ) ? $settings : array();
+		$chosen   = (array) ( $settings['preload'] ?? array() );
+		echo '<form id="perffonts-preload">';
+		if ( array() !== $options ) {
+			echo '<h2>' . esc_html__( 'Preload', 'performant-local-fonts' ) . '</h2><p>' . esc_html__( 'Choose up to two font files to load first.', 'performant-local-fonts' ) . '</p>';
+			foreach ( $options as $option ) {
+				$label = trim( $option['family'] . ' ' . $option['weight'] . ' ' . $option['style'] . ' ' . (string) $option['subset'] );
+				echo '<label style="display:block"><input type="checkbox" name="preload" value="' . esc_attr( $option['id'] ) . '"' . checked( in_array( $option['id'], $chosen, true ), true, false ) . '> ' . esc_html( $label ) . '</label>';
+			}
 		}
-		echo '<p><button type="submit" class="button">' . esc_html__( 'Save preload', 'performant-local-fonts' ) . '</button></p></form>';
+		echo '<p><label><input type="checkbox" name="keep_data"' . checked( ! empty( $settings['keep_data'] ), true, false ) . '> ' . esc_html__( 'Keep fonts and settings when the plugin is deleted', 'performant-local-fonts' ) . '</label></p>';
+		echo '<p><button type="submit" class="button">' . esc_html__( 'Save settings', 'performant-local-fonts' ) . '</button></p></form>';
 	}
 
 	/**

@@ -93,7 +93,7 @@
 	var form = document.getElementById( 'perffonts-preload' );
 	if ( form ) {
 		form.addEventListener( 'change', function ( event ) {
-			var checked = form.querySelectorAll( 'input:checked' );
+			var checked = form.querySelectorAll( 'input[name="preload"]:checked' );
 			if ( checked.length > 2 ) {
 				event.target.checked = false;
 				showError( new Error( cfg.tooMany ) );
@@ -101,10 +101,13 @@
 		} );
 		form.addEventListener( 'submit', function ( event ) {
 			event.preventDefault();
-			var ids = Array.prototype.map.call( form.querySelectorAll( 'input:checked' ), function ( input ) {
-				return input.value;
-			} );
-			call( 'POST', '/settings', { preload: ids } ).then( function () {
+			var body = { keep_data: form.elements.keep_data.checked };
+			if ( form.querySelector( 'input[name="preload"]' ) ) {
+				body.preload = Array.prototype.map.call( form.querySelectorAll( 'input[name="preload"]:checked' ), function ( input ) {
+					return input.value;
+				} );
+			}
+			call( 'POST', '/settings', body ).then( function () {
 				errorBox.hidden = true;
 			} ).catch( showError );
 		} );

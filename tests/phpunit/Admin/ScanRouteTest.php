@@ -242,4 +242,48 @@ class ScanRouteTest extends WP_UnitTestCase {
 		$this->assertSame( 200, $res->get_status() );
 		$this->assertSame( $ids, $res->get_data()['preload'] );
 	}
+
+	public function test_settings_keep_data_true_is_stored_and_keeps_the_two_preloads() {
+		$this->scanned();
+		$ids = array_slice( wp_list_pluck( ( new Preload( new FontStore() ) )->options(), 'id' ), 0, 2 );
+		$this->call( 'POST', '/settings', array( 'preload' => $ids ) );
+
+		$res = $this->call( 'POST', '/settings', array( 'keep_data' => true ) );
+
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertTrue( $res->get_data()['keep_data'] );
+		$this->assertSame( $ids, $res->get_data()['preload'] );
+	}
+
+	public function test_a_preload_only_save_keeps_keep_data() {
+		$this->scanned();
+		$ids = array_slice( wp_list_pluck( ( new Preload( new FontStore() ) )->options(), 'id' ), 0, 1 );
+		$this->call( 'POST', '/settings', array( 'keep_data' => true ) );
+
+		$res = $this->call( 'POST', '/settings', array( 'preload' => $ids ) );
+
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertTrue( $res->get_data()['keep_data'] );
+		$this->assertSame( $ids, $res->get_data()['preload'] );
+	}
+
+	public function test_remove_all_keeps_keep_data() {
+		$this->scanned();
+		$this->call( 'POST', '/settings', array( 'keep_data' => true ) );
+
+		$this->call( 'DELETE', '/families' );
+
+		$this->assertTrue( get_option( Preload::OPTION )['keep_data'] );
+	}
+
+	public function test_keep_data_must_be_a_boolean() {
+		$this->scanned();
+		$this->as_role( 'administrator' );
+		$before = get_option( Preload::OPTION, false );
+
+		$res = $this->call( 'POST', '/settings', array( 'keep_data' => 'yes' ) );
+
+		$this->assertSame( 400, $res->get_status() );
+		$this->assertSame( $before, get_option( Preload::OPTION, false ) );
+	}
 }
