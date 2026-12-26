@@ -254,6 +254,47 @@ class FontsScreenTest extends WP_UnitTestCase {
 		$this->assertNotNull( $store );
 	}
 
+	/**
+	 * Stores a one-family map padded until the autoloaded map and settings total exactly $target bytes.
+	 *
+	 * @param int $target The stored size to reach.
+	 */
+	private function autoload_bytes_of( int $target ): void {
+		$pad = 0;
+		for ( $i = 0; $i < 5; $i++ ) {
+			update_option(
+				FontStore::OPTION,
+				array(
+					self::HASH => array(
+						'kind'     => 'css',
+						'ver'      => 'abcdef12',
+						'families' => array( 'Inter' ),
+						'url'      => 'https://fonts.googleapis.com/css2?family=Inter' . str_repeat( 'x', $pad ),
+					),
+				),
+				true
+			);
+			$diff = $target - ( new FontStore() )->autoload_bytes();
+			if ( 0 === $diff ) {
+				return;
+			}
+			$pad += $diff;
+		}
+		$this->fail( "Could not size the autoloaded bytes to $target." );
+	}
+
+	public function test_no_size_line_at_the_3_kb_budget(): void {
+		$this->autoload_bytes_of( FontStore::AUTOLOAD_BUDGET );
+		$this->scan();
+		$this->assertStringNotContainsString( 'stored fonts is over', $this->html() );
+	}
+
+	public function test_size_line_over_the_3_kb_budget(): void {
+		$this->autoload_bytes_of( FontStore::AUTOLOAD_BUDGET + 1 );
+		$this->scan();
+		$this->assertStringContainsString( 'The list of stored fonts is over 3 KB, which slows every page a little.', $this->html() );
+	}
+
 	public function test_script_only_on_our_screen(): void {
 		$screen = new FontsScreen();
 		$screen->add_menu();

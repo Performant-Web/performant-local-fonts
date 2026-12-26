@@ -192,8 +192,8 @@ final class FontsScreen {
 		if ( $store->has_families() ) {
 			echo '<p>' . esc_html__( 'If you use a page cache, clear it so visitors get the local fonts.', 'performant-local-fonts' ) . '</p>';
 		}
-		if ( $store->map_bytes() > 2048 ) {
-			echo '<p>' . esc_html__( 'The list of stored fonts is over 2 KB, which slows every page a little. Remove fonts you no longer use.', 'performant-local-fonts' ) . '</p>';
+		if ( $store->autoload_bytes() > FontStore::AUTOLOAD_BUDGET ) {
+			echo '<p>' . esc_html__( 'The list of stored fonts is over 3 KB, which slows every page a little. Remove fonts you no longer use.', 'performant-local-fonts' ) . '</p>';
 		}
 	}
 

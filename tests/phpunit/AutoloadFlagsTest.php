@@ -87,24 +87,14 @@ class AutoloadFlagsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The autoloaded map and settings fit the 3 KB budget (SPEC §9, §10; the Lead's decision on #54).
+	 * The autoloaded map and settings fit the budget (SPEC §9, §10; the Lead's decision on #54).
 	 *
 	 * Measured as the stored option_value bytes, which is what loads on every request.
 	 */
 	public function test_map_and_settings_fit_the_autoload_budget() {
-		$bytes = $this->stored_bytes( FontStore::OPTION ) + $this->stored_bytes( Preload::OPTION );
+		$bytes = $this->store->autoload_bytes();
 
-		$this->assertLessThan( 3072, $bytes, "Autoloaded map and settings take $bytes bytes with 10 families; the budget is 3,072." );
-	}
-
-	/**
-	 * The length of an option's stored value. get_option() returns the decoded value, not the bytes.
-	 *
-	 * @param string $name Option name.
-	 */
-	private function stored_bytes( string $name ): int {
-		global $wpdb;
-		return strlen( (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Test-only read of the stored bytes.
+		$this->assertLessThanOrEqual( FontStore::AUTOLOAD_BUDGET, $bytes, "Autoloaded map and settings take $bytes bytes with 10 families; the budget is " . FontStore::AUTOLOAD_BUDGET . '.' );
 	}
 
 	/**
