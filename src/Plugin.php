@@ -41,6 +41,7 @@ final class Plugin {
 		( new Serve\HtmlSwap( new Store\FontStore(), new Log\HostLog(), $preload ) )->register();
 
 		( new Admin\FontsRest() )->register();
+		( new Admin\FontsScreen() )->register();
 
 		/**
 		 * Fires once the plugin has booted.
