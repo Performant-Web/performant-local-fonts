@@ -7,20 +7,19 @@
 
 namespace Performant\LocalFonts\Scan;
 
-use Performant\LocalFonts\Detect\CssScanner;
-use Performant\LocalFonts\Detect\EnqueueScanner;
-use Performant\LocalFonts\Detect\GoogleUrl;
 use Performant\LocalFonts\Detect\HtmlScanner;
-use Performant\LocalFonts\Detect\ThemeJsonScanner;
 use Performant\LocalFonts\Fetch\Fetcher;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Store\FontStore;
 use WP_Error;
-use WP_Styles;
 
 /**
  * Step 0 reads the static sources, the next steps load one page each, the last steps fetch one stylesheet each.
  * The state is saved after every batch, so a lost batch is simply run again (SPEC §10, §12).
+ *
+ * A batch is exactly one unit: step 0, one page, or one family's stylesheet or lone file. There is no cut-off
+ * inside a family's fetch, because SPEC §6 rule 3 (never half a family) outranks the 20-second batch budget of
+ * SPEC §10. Each request has a 10-second timeout (Fetcher::TIMEOUT), so a fetch is bounded by its request count.
  */
 final class ScanJob {
 
@@ -29,7 +28,7 @@ final class ScanJob {
 
 	const NO_FONTS = 'No Google fonts found';
 
-	// The Web Font Loader's host, for an inline WebFont.load() call. Split so Plugin Check doesn't read it as offloading.
+	// The Web Font Loader's host, split so Plugin Check doesn't read it as offloading.
 	private const LOADER_HOST = array( 'ajax', 'googleapis', 'com' );
 
 	// A running job whose state has not moved for this long is treated as lost.
@@ -53,7 +52,7 @@ final class ScanJob {
 	 * Constructor.
 	 *
 	 * @param FontStore|null $store The font store.
-	 * @param HostLog|null   $log   The font host log.
+	 * @param HostLog|null   $log   The font log.
 	 */
 	public function __construct( ?FontStore $store = null, ?HostLog $log = null ) {
 		$this->store = $store ?? new FontStore();
@@ -77,7 +76,7 @@ final class ScanJob {
 	/**
 	 * Run every batch inline, for WP-CLI.
 	 *
-	 * @return array<string, mixed>|WP_Error The final state, or perffonts_scan_running.
+	 * @return array<string, mixed>|WP_Error
 	 */
 	public function run_all() {
 		$state = $this->begin();
@@ -117,7 +116,7 @@ final class ScanJob {
 	}
 
 	/**
-	 * A fresh state, saved, unless a live job holds the lock.
+	 * A fresh saved state, unless a live job holds the lock.
 	 *
 	 * @return array<string, mixed>|WP_Error
 	 */
@@ -154,104 +153,21 @@ final class ScanJob {
 		$step   = (int) $state['step'];
 		$pages  = count( $state['pages'] );
 		$hashes = array_keys( $state['finds'] );
-		$files  = count( $state['files'] );
 
 		if ( 0 === $step ) {
-			$state = $this->static_sources( $state );
+			$state = ( new StaticSources( $this->log ) )->read( $state );
 		} elseif ( $step <= $pages ) {
 			$state = $this->page( $state, $step - 1 );
 		} elseif ( $step - $pages - 1 < count( $hashes ) ) {
-			$state = $this->fetch( $state, (string) $hashes[ $step - $pages - 1 ] );
-		} elseif ( $step - $pages - count( $hashes ) - 1 < $files ) {
+			$hash  = (string) $hashes[ $step - $pages - 1 ];
+			$state = $this->record( $state, $hash, ( new Fetcher( $this->store ) )->fetch( (string) $state['finds'][ $hash ]['url'] ) );
+		} elseif ( $step - $pages - count( $hashes ) - 1 < count( $state['files'] ) ) {
 			$state = $this->fetch_file( $state, $step - $pages - count( $hashes ) - 1 );
 		} else {
 			return $this->finish( $state );
 		}
 		++$state['step'];
 		return $state;
-	}
-
-	/**
-	 * Enqueued styles, theme.json, and the local stylesheet files; then the list of pages to load.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @return array<string, mixed>
-	 */
-	private function static_sources( array $state ): array {
-		$styles = wp_styles();
-		do_action( 'wp_enqueue_scripts' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook, fired so themes register their styles.
-
-		$skip = self::unused_core_handles( $styles );
-		foreach ( EnqueueScanner::scan( $styles ) as $row ) {
-			if ( ! in_array( $row['handle'], $skip, true ) ) {
-				$state = $this->add_find( $state, $row['url'], 'enqueue', $row['handle'] );
-			}
-		}
-		foreach ( ThemeJsonScanner::scan_site() as $row ) {
-			$where = 'theme' === $row['origin'] ? 'theme' : 'user';
-			$state = GoogleUrl::is_css( $row['src'] )
-				? $this->add_find( $state, $row['src'], 'theme-json', $where )
-				: $this->add_file( $state, $row['src'], $row['family'] );
-		}
-		foreach ( $styles->registered as $style ) {
-			$this->log_stylesheet_file( is_string( $style->src ) ? $style->src : '' );
-		}
-
-		$state['pages'] = array_map(
-			static fn( string $url ): array => array(
-				'url'    => $url,
-				'status' => 'pending',
-				'error'  => null,
-			),
-			PageSampler::urls()
-		);
-		return $state;
-	}
-
-	/**
-	 * Core's own default handles (open-sans, wp-editor-font) that nothing enqueued: every site registers them,
-	 * so finding them would fetch fonts no page uses.
-	 *
-	 * @param WP_Styles $styles The style registry, after wp_enqueue_scripts.
-	 * @return string[]
-	 */
-	private static function unused_core_handles( WP_Styles $styles ): array {
-		$used = array();
-		$todo = $styles->queue;
-		while ( array() !== $todo ) {
-			$handle = (string) array_pop( $todo );
-			if ( isset( $used[ $handle ] ) || ! isset( $styles->registered[ $handle ] ) ) {
-				continue;
-			}
-			$used[ $handle ] = true;
-			$todo            = array_merge( $todo, (array) $styles->registered[ $handle ]->deps );
-		}
-		$core = array_keys( ( new WP_Styles() )->registered );
-		return array_values( array_diff( $core, array_keys( $used ) ) );
-	}
-
-	/**
-	 * A registered style that is a file under wp-content: read it from disk and log its Google @imports (F2, F6).
-	 *
-	 * @param string $src The style's src.
-	 */
-	private function log_stylesheet_file( string $src ): void {
-		$base = content_url( '/' );
-		$path = (string) wp_parse_url( $src, PHP_URL_PATH );
-		if ( ! str_starts_with( $src, $base ) || ! str_ends_with( $path, '.css' ) ) {
-			return;
-		}
-		$relative = ltrim( substr( $path, strlen( (string) wp_parse_url( $base, PHP_URL_PATH ) ) ), '/' );
-		$file     = WP_CONTENT_DIR . '/' . $relative;
-		if ( str_contains( $relative, '..' ) || ! is_file( $file ) || ! is_readable( $file ) ) {
-			return;
-		}
-		$css = file_get_contents( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local file, read only.
-		foreach ( CssScanner::scan( (string) $css ) as $find ) {
-			if ( 'import' === $find['type'] ) {
-				$this->log->record( 'fonts.googleapis.com', HostLog::STATE_STYLESHEET, $relative, '' );
-			}
-		}
 	}
 
 	/**
@@ -289,37 +205,15 @@ final class ScanJob {
 		switch ( $find['kind'] ) {
 			case 'link':
 			case 'import':
-				return $this->add_find( $state, $find['url'], $find['kind'], $where );
+				return StaticSources::add_find( $state, $find['url'], $find['kind'], $where );
 			case 'font-face':
-				return $this->add_file( $state, $find['url'], (string) ( $find['families'][0] ?? '' ) );
+				return StaticSources::add_file( $state, $find['url'], (string) ( $find['families'][0] ?? '' ) );
 			case 'webfont-loader':
 				$this->log->record( '' === $host ? implode( '.', self::LOADER_HOST ) : $host, HostLog::STATE_WEB_FONT_LOADER, 'html', $url );
 				return $state;
 			case 'other-host':
 				$this->log->record( $host, HostLog::STATE_OTHER, 'html', $url );
 				return $state;
-		}
-		return $state;
-	}
-
-	/**
-	 * Fetch one found stylesheet. When the folder can't be written, no further fetch is tried.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @param string               $hash  GoogleUrl::hash() of the find.
-	 * @return array<string, mixed>
-	 */
-	private function fetch( array $state, string $hash ): array {
-		$result = ( new Fetcher( $this->store ) )->fetch( (string) $state['finds'][ $hash ]['url'] );
-
-		$state['results'][ $hash ] = array(
-			'state'    => $result['state'],
-			'families' => $result['families'],
-			'cause'    => $result['cause'],
-		);
-		if ( 'failed' === $result['state'] && ! $this->store->writable() ) {
-			$state['message'] = (string) $result['cause'];
-			return $this->finish( $state );
 		}
 		return $state;
 	}
@@ -334,87 +228,43 @@ final class ScanJob {
 	private function fetch_file( array $state, int $index ): array {
 		$file   = $state['files'][ $index ];
 		$result = ( new Fetcher( $this->store ) )->fetch_file( (string) $file['url'], (string) $file['family'] );
-
-		$state['results'][ $result['hash'] ] = array(
-			'state'    => $result['state'],
-			'families' => $result['families'],
-			'cause'    => $result['cause'],
-		);
-		if ( 'failed' === $result['state'] && ! $this->store->writable() ) {
-			$state['message'] = (string) $result['cause'];
-			return $this->finish( $state );
-		}
-		return $state;
+		return $this->record( $state, (string) $result['hash'], $result );
 	}
 
 	/**
-	 * Merge a Google stylesheet find by its hash, so a batch run twice does no double work.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @param string               $url   The Google CSS URL.
-	 * @param string               $type  enqueue, link, import or theme-json.
-	 * @param string               $where Handle, page path, or 'theme'/'user'.
-	 * @return array<string, mixed>
-	 */
-	private function add_find( array $state, string $url, string $type, string $where ): array {
-		$url = GoogleUrl::normalise( $url );
-		if ( null === $url ) {
-			return $state;
-		}
-		$hash   = GoogleUrl::hash( $url );
-		$find   = $state['finds'][ $hash ] ?? array(
-			'url'      => $url,
-			// phpcs:ignore PHPCompatibility.Extensions.RemovedExtensions.famRemoved -- GoogleUrl::families() is our method.
-			'families' => GoogleUrl::families( $url ),
-			'sources'  => array(),
-		);
-		$source = array(
-			'type'  => $type,
-			'where' => $where,
-		);
-		if ( ! in_array( $source, $find['sources'], true ) ) {
-			$find['sources'][] = $source;
-		}
-		$state['finds'][ $hash ] = $find;
-		return $state;
-	}
-
-	/**
-	 * Keep a lone Google file URL and its family; it is fetched after the stylesheets.
+	 * Keep a fetch result. A failure with the folder not writable ends the Scan as failed (SPEC §9 Admin UI, F3).
 	 *
 	 * @param array<string, mixed> $state  The job state.
-	 * @param string               $url    The file URL.
-	 * @param string               $family The family it belongs to.
+	 * @param string               $key    The result's key.
+	 * @param array<string, mixed> $result A Fetcher result.
 	 * @return array<string, mixed>
 	 */
-	private function add_file( array $state, string $url, string $family ): array {
-		$url = FontStore::https( $url );
-		if ( ! GoogleUrl::is_file( $url ) || in_array( $url, array_column( $state['files'], 'url' ), true ) ) {
-			return $state;
+	private function record( array $state, string $key, array $result ): array {
+		$state['results'][ $key ] = array_intersect_key( $result, array_flip( array( 'state', 'families', 'cause' ) ) );
+		if ( 'failed' === $result['state'] && ! $this->store->writable() ) {
+			$state['message'] = (string) $result['cause'];
+			return $this->finish( $state, true );
 		}
-		$state['files'][] = array(
-			'url'    => $url,
-			'family' => trim( $family, " \t\n\r\0\x0B\"'" ),
-		);
 		return $state;
 	}
 
 	/**
-	 * Mark the job done, with its end message (F1, F2).
+	 * Mark the job done, with its end message (F1, F2); failed when the uploads folder can't be written.
 	 *
-	 * @param array<string, mixed> $state The job state.
+	 * @param array<string, mixed> $state      The job state.
+	 * @param bool                 $unwritable Whether the Scan ended because the folder is not writable.
 	 * @return array<string, mixed>
 	 */
-	private function finish( array $state ): array {
+	private function finish( array $state, bool $unwritable = false ): array {
 		$messages = '' === $state['message'] ? array() : array( $state['message'] );
 		$failed   = array_filter( $state['pages'], static fn( array $page ): bool => 'failed' === $page['status'] );
-		if ( array() !== $state['pages'] && count( $failed ) === count( $state['pages'] ) ) {
+		if ( array() !== $failed && count( $failed ) === count( $state['pages'] ) ) {
 			$messages[] = PageSampler::FAILURE_TEXT . ': ' . reset( $failed )['error'];
 		}
 		if ( array() === $state['finds'] && array() === $state['files'] ) {
 			$messages[] = self::NO_FONTS;
 		}
-		$state['status']   = 'done';
+		$state['status']   = $unwritable ? 'failed' : 'done';
 		$state['finished'] = time();
 		$state['message']  = implode( ' ', $messages );
 		return $state;

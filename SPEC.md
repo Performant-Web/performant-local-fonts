@@ -163,7 +163,7 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 | 4 | `Detect\CssScanner` | `@import` and `@font-face src` in a CSS string | GoogleUrl |
 | 5 | `Detect\ThemeJsonScanner` | Google font faces in theme and user `theme.json` data | GoogleUrl |
 | 6 | `Scan\PageSampler` | The pages a Scan loads (home, newest post, newest page, up to 10), as a logged-out visitor, by loopback | C7 |
-| 7 | `Scan\ScanJob` | The Scan as a C5 job: detect, then fetch each family | scanners, Fetcher |
+| 7 | `Scan\ScanJob` | The Scan as a C5 job: detect, then fetch each family; its first step (enqueue, `theme.json`, stylesheet files) in `Scan\StaticSources` | scanners, Fetcher |
 | 8 | `Fetch\Fetcher` | Download a CSS and its files with the fixed user agent, size and type checks, all-or-nothing per family | C7, CssRewriter, Store |
 | 9 | `Fetch\CssRewriter` | Rewrite `src` to local URLs, set `font-display` | none |
 | 10 | `Store\FontStore` | Files under `uploads/performant-local-fonts/<hash>/`, the font map option, `index.php` guard | WordPress filesystem |
