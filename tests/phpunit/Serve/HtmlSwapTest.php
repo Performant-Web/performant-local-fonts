@@ -51,6 +51,7 @@ class HtmlSwapTest extends WP_UnitTestCase {
 		$this->store->delete_all();
 		delete_option( HostLog::OPTION );
 		remove_all_filters( 'perffonts_skip_html' );
+		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reset the style queue.
 		parent::tear_down();
 	}
 
@@ -140,6 +141,69 @@ class HtmlSwapTest extends WP_UnitTestCase {
 		$level = ob_get_level();
 		$this->swapper()->start();
 		$this->assertSame( $level, ob_get_level() );
+	}
+
+	public function test_skipped_google_page_passes_through_byte_for_byte() {
+		$this->store( self::INTER, 'Inter' );
+		add_filter( 'perffonts_skip_html', '__return_true' );
+		$swap = $this->swapper();
+		$base = ob_get_level();
+		ob_start();
+		$swap->start();
+		echo self::HEAD; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Test HTML.
+		while ( ob_get_level() > $base + 1 ) {
+			ob_end_flush();
+		}
+		$this->assertSame( self::HEAD, ob_get_clean() );
+	}
+
+	public function test_empty_map_leaves_the_fixture_head_as_without_the_plugin() {
+		switch_theme( 'perffonts-fixture' );
+		remove_all_actions( 'wp_head' ); // Core's one-time output would differ between two renders; keep the theme's own.
+		require __DIR__ . '/../../fixtures/themes/perffonts-fixture/functions.php'; // Hooks the theme adds on load.
+		$this->go_to( home_url( '/' ) );
+		$plain = $this->render_head( null );
+		$swap  = $this->swapper();
+		$this->assertSame( $plain, $this->render_head( $swap ) );
+		$this->assertStringContainsString( 'fonts.googleapis.com', $plain );
+	}
+
+	public function test_hints_are_removed_and_not_logged() {
+		$this->store( self::LORA, 'Lora' );
+		$this->store( self::MONO, 'Roboto Mono' );
+		$this->swapper()->swap( self::HEAD );
+		foreach ( ( new HostLog() )->rows() as $row ) {
+			$this->assertNotSame( 'hint', $row['source'] );
+		}
+	}
+
+	public function test_a_removed_link_with_a_gt_in_an_attribute_leaves_the_rest_intact() {
+		$this->store( self::MONO, 'Roboto Mono' );
+		$html = '<head><link title="a>b" rel="stylesheet" href="' . self::LORA . '"><title>x</title></head>';
+		$this->assertSame( '<head><title>x</title></head>', $this->swapper()->swap( $html ) );
+	}
+
+	/**
+	 * The fixture theme's head as the buffer leaves it; null means the plugin's hooks are absent.
+	 *
+	 * @param HtmlSwap|null $swap The swap to register, or null.
+	 */
+	private function render_head( ?HtmlSwap $swap ): string {
+		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Print the enqueued styles again.
+		$base                 = ob_get_level();
+		ob_start();
+		if ( $swap ) {
+			$swap->register();
+			if ( has_action( 'template_redirect', array( $swap, 'start' ) ) ) {
+				$swap->start();
+			}
+		}
+		do_action( 'wp_enqueue_scripts' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook.
+		do_action( 'wp_head' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook.
+		while ( ob_get_level() > $base + 1 ) {
+			ob_end_flush();
+		}
+		return (string) ob_get_clean();
 	}
 
 	public function test_font_face_with_stored_file_points_local() {
