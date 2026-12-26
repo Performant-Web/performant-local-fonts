@@ -61,6 +61,8 @@ Review titles read on 2026-12-25 from the 1–2★ review lists linked in §16.
 | Web Font Loader (paid there) | v0.1: found and logged; replaced later | F6, §7 Not doing |
 | Preload of font files (paid in Fonts Plugin) | v0.1, free, up to two files | F5 |
 | Remove Google fonts without hosting them (Disable Google Fonts' whole job) | v0.1, as the fallback for a font that could not be fetched | F4, §6 rule 1 |
+| Google `@import` inside a local stylesheet file the theme or a plugin enqueues (paid there; the "later" of the v0.1 row above) | **v0.2**: a rewritten copy under our folder is served in place of the file; the file itself is never edited | F9, §6 rule 4 |
+| Web Font Loader (paid there) | **v0.2: still not replaced**; stays found and logged (see §7 v0.2, Decisions for Mike) | F6 |
 
 ## 5. Search keywords
 
@@ -102,6 +104,18 @@ How these were chosen: the research's seed searches (`host google fonts locally 
 - **A font picker or uploads**: a different job, done by other plugins and WordPress's Font Library.
 - **Fonts loaded only inside wp-admin or the editor:** the promise is about visitors.
 - **Old-browser formats** (`woff`, `ttf`): fetching with one modern browser's user agent returns `woff2` only; older browsers fall back to the next font in the theme's stack. The readme says so.
+
+### v0.2
+
+Written from every line above that says *later*. Nothing in v0.1 above changes; v0.2 adds.
+
+| Capability | In v0.2 |
+| --- | --- |
+| **Stylesheet-file copy**: when the Scan finds a Google `@import` inside a local CSS file that WordPress enqueues by handle (a theme's or plugin's own file under `wp-content`), store a rewritten copy under `uploads/performant-local-fonts/` and serve it in place of the file by swapping the URL at render time. The original file is read, never written (§6 rule 4). Up to 3 files, each ≤ 1 MB | **v0.2** (F9) |
+
+**Still not done in v0.2:**
+- **Web Font Loader** replacement, and CSS files that no handle enqueues (a cache plugin's combined file): both need a decision from the owner of the product (see the pull request's "Decisions for Mike"). They stay found and logged (F6).
+- A copy is served only while its source file is unchanged since the Scan. When the file changed, the original loads and the screen says "Changed since the Scan: Scan again". Until the next Scan, that file's Google `@import` is not replaced, so §6 rule 1's promise holds for stylesheet files only while the copy is current. The readme and screen say so (§6 rule 6).
 
 ## 8. User flows and acceptance criteria
 
@@ -150,6 +164,16 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 8. **F8. WP-CLI.**
    - [ ] `wp local-fonts scan` runs F1 to F3 and prints each family and its result; exit code 1 if any family failed.
    - [ ] `wp local-fonts status` prints the families, files, total size and the log's open rows; `wp local-fonts clear` does F7's remove.
+9. **F9. Stylesheet-file copy (v0.2).** Inside the Scan, and when a visitor loads a page. Fixture addition: the theme enqueues `perffonts-fixture/legacy.css` (handle `fixture-legacy`), which starts with `@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@400");` and has `background: url(img/bg.png)` and `@import "more.css";`.
+   - [ ] Given an enqueued local file with a Google `@import`, when a Scan runs, then the `@import` family is fetched like any other (F3) and a copy is stored whose Google `@import` is replaced by the local stylesheet, and whose relative `url()` and `@import` paths are made absolute against the original file's URL, so the copy looks the same from its new folder.
+   - [ ] Given that Scan stored the copy, when a visitor loads a fixture page, then the `fixture-legacy` stylesheet's `href` is the copy's URL with a `ver` of its hash, the browser makes no request to a Google font host, and the original file is not requested.
+   - [ ] Given the source file changed since the Scan (size or modified time differs), then the original is served unchanged, the font host log row says "Changed since the Scan: Scan again", and the screen shows the amber status. (Empty state: no file with a Google `@import` was found, so the section is not shown.)
+   - [ ] Given a file larger than 1 MB, a fourth file, a file outside `wp-content`, a file that is not readable, or a stylesheet no handle enqueues (a combined cache file), then it is not copied, and the log row stays "Found in a stylesheet file: not replaced" with the cause.
+   - [ ] Given the copy cannot be written, then nothing is swapped, the original loads, and the screen says "Can't write to wp-content/uploads/performant-local-fonts" with the fix (error state).
+   - [ ] Given a family inside the file failed to fetch (F3), then no copy is swapped for that file, and its Google `@import` is not served as a half set (§6 rule 3).
+   - [ ] Given a subscriber or an editor calls the Scan route, then 403 as in F1 (permission state); a visitor sees only the swapped URL.
+   - [ ] Given **Remove all local fonts** (F7), then the copies are deleted with the rest and the original file loads.
+   - [ ] Given a page that enqueues no stylesheet from the map, then its output is byte-for-byte the same as with the plugin inactive.
 
 ## 9. Design
 
@@ -173,6 +197,8 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 | 14 | `Log\HostLog` | The font host log (capped), written only when a row changes | WordPress options |
 | 15 | `Admin\FontsScreen` | Settings → Local Fonts: status, Scan, families, preload, log; its REST routes in `Admin\FontsRest` | C3, C4 |
 | 16 | `Cli\Command` | `wp local-fonts` | ScanJob, FontStore |
+| 17 | `Fetch\FileCopier` (**v0.2**) | Read a local enqueued CSS file (never write it), replace its Google `@import`, make its relative paths absolute, store the copy with the source's size and modified time | CssScanner, CssRewriter, FontStore |
+| 18 | `Serve\FileSwap` (**v0.2**) | `style_loader_src`: swap an enqueued file's URL for its copy when the source is unchanged; otherwise leave it and record "Changed since the Scan" | FontStore, HostLog |
 
 **Data:**
 
@@ -201,6 +227,8 @@ The map is autoloaded because the front end needs it on every page that has a Go
 | `src/Log/HostLog` | F4, F6 | administrator, visitor |
 | `src/Admin/FontsScreen` | F1, F5, F6, F7 | administrator; editor (no access) |
 | `src/Cli/Command` | F8 | WP-CLI |
+| `src/Fetch/FileCopier` (**v0.2**) | F9 | administrator, WP-CLI |
+| `src/Serve/FileSwap` (**v0.2**) | F9 | visitor (logged out), logged-in subscriber |
 
 ## 10. Performance budget
 
@@ -212,6 +240,9 @@ The map is autoloaded because the front end needs it on every page that has a Go
 | Our screen | ≤ 10 queries on the large fixture | query count test |
 | Scan | 10 pages loaded at most; one family fetched per job batch, 20 seconds per batch; each request 10-second timeout; CSS ≤ 256 KB, each file ≤ 2 MB | PHPUnit with `pre_http_request` |
 | Autoload | `perffonts_map` plus `perffonts_settings` under 3 KB (3,072 bytes) with 10 families | autoload size test |
+| **v0.2** Front-end page that enqueues a copied file | +0 queries; one file stat per swapped file (to compare size and modified time), no script, no extra style tag | a test counting queries and `filemtime` calls on a fixture page |
+| **v0.2** Autoload | the copies' records live in a `files` key of the existing `perffonts_map` (no new option); the 3 KB budget above holds with 10 families and 3 copied files | the autoload size test, extended |
+| **v0.2** Scan | one copy per job batch; source file ≤ 1 MB | PHPUnit |
 
 ## 11. Compatibility
 
@@ -239,6 +270,9 @@ The map is autoloaded because the front end needs it on every page that has a Go
 | F7, F8 | PHPUnit `CommandTest`, `FontStoreTest` | re-fetch all-or-nothing; remove all; CLI exit codes |
 | P1 | the org pain suite, `no-outbound.spec` | default settings make no outbound request |
 | P5 | the perf job (QUALITY.md §5) | §10 budgets hold |
+| F9 (**v0.2**) | PHPUnit `FileCopierTest` | `@import` replaced; relative `url()` and `@import` made absolute; size, count and location caps; source never written |
+| F9, §6.4 (**v0.2**) | PHPUnit `FileSwapTest`, `NoForeignWritesTest` | swap only when the source is unchanged; "Changed since the Scan" row; a source file's bytes and modified time are the same after a Scan |
+| F9, §6.1 (**v0.2**) | Playwright `legacy-file.spec.ts` | after a Scan, no browser request to a Google font host and none for the original file on the fixture page |
 
 Edge cases to test: a page-cache plugin serving a page cached before the Scan (the screen tells the owner to clear the page cache after a Scan); a Google URL inside an HTML comment or a `<script>` string (left alone); a URL with 20 families; a family with no `latin` subset; multisite with two sites using the same font; an uploads folder on another domain (a CDN rewrite of `uploads`); a Scan interrupted half way and resumed.
 
@@ -263,6 +297,8 @@ Edge cases to test: a page-cache plugin serving a page cached before the Scan (t
 4. **The fixed user agent:** which string returns `woff2` for every family today. *The developer, with a recorded response in the tests.*
 5. **Cache plugins' combined CSS:** whether LiteSpeed Cache and WP Super Cache combine inline `@import` into a file before our buffer runs. *The developer, in the compatibility issue.*
 6. **Parity table:** built from the research's reading of OMGF's page; re-read it before the first release. *Checked before release.*
+7. **(v0.2) Autoload with copies:** whether 3 copied files fit in `perffonts_map` under the 3 KB budget with 10 families. If not, the developer reports the measured size on the issue; the cap of 3 files is lowered, not the budget raised. *The developer, in the F9 issue.*
+8. **(v0.2) Page cache:** a page cached before the Scan keeps the original file URL; the screen says to clear the page cache after a Scan (as in §12 edge cases). Whether a cache plugin's own minified copy of an enqueued file (a handle's URL rewritten before ours) is still seen by `style_loader_src` is not verified. *The developer, in the compatibility issue.*
 
 ## 16. Sources
 
