@@ -25,7 +25,7 @@ test.describe( 'No Google font requests', () => {
 	for ( const name of [ 'home page', 'post', 'page' ] ) {
 		test( `the ${ name } loads its fonts from the site`, async ( { page, baseURL } ) => {
 			const requests = await recordRequests( page, new URL( baseURL as string ).host );
-			const response = await page.goto( paths[ name ], { waitUntil: 'networkidle' } );
+			const response = await page.goto( paths[ name ], { waitUntil: 'load' } );
 			const html = await ( response as NonNullable< typeof response > ).text();
 
 			expect( requests.filter( isGoogleFontUrl ) ).toEqual( [] );
@@ -35,8 +35,10 @@ test.describe( 'No Google font requests', () => {
 			const hashes = familyHashes();
 			for ( const family of [ 'Inter', 'Lora', 'Roboto Mono' ] ) {
 				expect( hashes[ family ], `${ family } is stored` ).toBeTruthy();
-				const local = requests.filter( ( url ) => url.includes( FONT_FOLDER + hashes[ family ] + '/' ) );
-				expect( local.length, `${ family } stylesheet requested from the site` ).toBeGreaterThan( 0 );
+				// 'load' does not wait for the local stylesheets' requests to be sent, so poll for them.
+				await expect
+					.poll( () => requests.filter( ( url ) => url.includes( FONT_FOLDER + hashes[ family ] + '/' ) ).length )
+					.toBeGreaterThan( 0 );
 			}
 		} );
 	}
