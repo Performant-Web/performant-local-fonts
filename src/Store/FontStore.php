@@ -274,6 +274,31 @@ final class FontStore {
 	}
 
 	/**
+	 * How many stored stylesheet copies no longer match their source (one stat each; the screen and diagnostics show it).
+	 */
+	public function changed_copies(): int {
+		$changed = 0;
+		foreach ( $this->copies() as $relative => $record ) {
+			if ( ! $this->matches_source( (string) $relative, $record ) ) {
+				++$changed;
+			}
+		}
+		return $changed;
+	}
+
+	/**
+	 * Whether a stored copy's source still has the size and mtime the Scan recorded (SPEC §7, F9).
+	 *
+	 * @param string              $relative Path of the original from wp-content.
+	 * @param array<string,mixed> $record   The stored record.
+	 */
+	public function matches_source( string $relative, array $record ): bool {
+		clearstatcache( true, WP_CONTENT_DIR . '/' . $relative );
+		$stat = @stat( WP_CONTENT_DIR . '/' . $relative ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions -- One stat; a missing file is "changed".
+		return is_array( $stat ) && $stat['size'] === (int) $record['size'] && $stat['mtime'] === (int) $record['mtime'];
+	}
+
+	/**
 	 * Removes one stylesheet copy and its record.
 	 *
 	 * @param string $relative Path of the original from wp-content.

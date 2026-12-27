@@ -8,6 +8,7 @@
 namespace Performant\LocalFonts\Tests\Admin;
 
 use Performant\LocalFonts\Admin\Diagnostics;
+use Performant\LocalFonts\Fetch\FileCopier;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Scan\ScanJob;
 use Performant\LocalFonts\Store\FontStore;
@@ -40,6 +41,9 @@ class DiagnosticsTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		( new FontStore() )->delete_all();
+		if ( file_exists( WP_CONTENT_DIR . '/' . self::COPY ) ) {
+			unlink( WP_CONTENT_DIR . '/' . self::COPY ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test cleanup.
+		}
 		delete_option( ScanJob::OPTION );
 		parent::tear_down();
 	}
@@ -136,5 +140,48 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'performant-local-fonts', $info );
 		$this->assertArrayHasKey( 'fields', $info['performant-local-fonts'] );
 		$this->assertSame( 0, $this->http );
+	}
+
+	const COPY = 'perffonts-diagnostics-legacy.css';
+
+	/**
+	 * A stored copy whose source has since changed.
+	 */
+	private function copied_then_changed(): void {
+		$store = new FontStore();
+		// The fixture imports Poppins; it must already be stored, or the copy would fetch it over HTTP.
+		$store->put_family( 'https://fonts.googleapis.com/css2?family=Poppins:wght@400', '/* poppins */', array(), array( 'Poppins' ) );
+		$path = WP_CONTENT_DIR . '/' . self::COPY;
+		copy( dirname( __DIR__, 2 ) . '/fixtures/themes/perffonts-fixture/legacy.css', $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		touch( $path, time() - 100 ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		clearstatcache();
+		$this->assertTrue( FileCopier::copy( FileCopier::check( content_url( '/' . self::COPY ) ), $store ) );
+		touch( $path, time() + 50 ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		clearstatcache();
+	}
+
+	public function test_header_is_amber_when_a_copied_source_changed(): void {
+		$this->copied_then_changed();
+		$scan  = array(
+			'id'       => 'x',
+			'status'   => 'done',
+			'started'  => 1000,
+			'finished' => 2000,
+			'updated'  => 2000,
+			'step'     => 1,
+			'pages'    => array(),
+			'finds'    => array(),
+			'files'    => array(),
+			'results'  => array(),
+			'message'  => '',
+		);
+		$state = Diagnostics::header_state( $scan, new HostLog(), new FontStore() );
+		$this->assertSame( 'notice-warning', $state[0] );
+		$this->assertSame( HostLog::STATE_CHANGED, $state[1] );
+	}
+
+	public function test_text_counts_copied_stylesheet_files_and_the_changed_ones(): void {
+		$this->copied_then_changed();
+		$this->assertStringContainsString( 'Copied stylesheet files: 1 (1 changed since the Scan)', ( new Diagnostics() )->text() );
 	}
 }

@@ -96,6 +96,7 @@ final class FontsScreen {
 			$this->progress( $scan );
 			$this->scan_notes( $scan, $store );
 			$this->families( $scan, $store );
+			$this->stylesheet_files( $scan, $store, $log );
 			$this->settings( $store );
 			$this->host_log( $log );
 			$this->actions( $scan );
@@ -204,7 +205,9 @@ final class FontsScreen {
 	 * @param FontStore           $store The store.
 	 */
 	private function families( array $scan, FontStore $store ): void {
-		$hashes = array_unique( array_merge( array_keys( $scan['finds'] ), array_keys( $scan['results'] ), array_keys( $store->all() ) ) );
+		// Stylesheet files share the results list under "file:" keys; they have their own table.
+		$results = array_filter( array_keys( $scan['results'] ), static fn( $key ): bool => 0 !== strpos( (string) $key, 'file:' ) );
+		$hashes  = array_unique( array_merge( array_keys( $scan['finds'] ), $results, array_keys( $store->all() ) ) );
 		if ( array() === $hashes ) {
 			return;
 		}
@@ -217,6 +220,71 @@ final class FontsScreen {
 			$this->family_row( (string) $hash, $scan, $store );
 		}
 		echo '</tbody></table>';
+	}
+
+	/**
+	 * The Stylesheet files table (SPEC F9): each stored copy with its state, then each file the Scan did not copy.
+	 *
+	 * @param array<string,mixed> $scan  The last Scan.
+	 * @param FontStore           $store The store.
+	 * @param HostLog             $log   The font host log.
+	 */
+	private function stylesheet_files( array $scan, FontStore $store, HostLog $log ): void {
+		$rows = $this->stylesheet_rows( $scan, $store, $log );
+		if ( array() === $rows ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Stylesheet files', 'performant-local-fonts' ) . '</h2><table class="widefat striped perffonts-files"><thead><tr>';
+		foreach ( array( __( 'File', 'performant-local-fonts' ), __( 'Size', 'performant-local-fonts' ), __( 'State', 'performant-local-fonts' ), __( 'Fix', 'performant-local-fonts' ) ) as $head ) {
+			echo '<th scope="col">' . esc_html( $head ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		foreach ( $rows as $row ) {
+			echo '<tr><td>' . esc_html( $row['file'] ) . '</td><td>' . esc_html( $row['size'] ) . '</td><td>' . esc_html( $row['state'] ) . '</td><td>' . esc_html( $row['fix'] );
+			if ( '' !== $row['learn'] ) {
+				echo ' <a href="' . esc_url( $row['learn'] ) . '" target="_blank" rel="noopener">' . esc_html__( 'Learn more', 'performant-local-fonts' ) . '</a>';
+			}
+			echo '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	/**
+	 * The rows of the Stylesheet files table, by path. Nothing when there is no copy and no file the Scan found.
+	 *
+	 * @param array<string,mixed> $scan  The last Scan.
+	 * @param FontStore           $store The store.
+	 * @param HostLog             $log   The font host log.
+	 * @return array<int,array{file:string,size:string,state:string,fix:string,learn:string}>
+	 */
+	private function stylesheet_rows( array $scan, FontStore $store, HostLog $log ): array {
+		$rows = array();
+		foreach ( $store->copies() as $relative => $record ) {
+			$current = $store->matches_source( (string) $relative, $record );
+			$rows[]  = array(
+				'file'  => (string) $relative,
+				'size'  => (string) size_format( (int) $record['size'] ),
+				'state' => $current ? __( 'Served from a local copy', 'performant-local-fonts' ) : HostLog::STATE_CHANGED,
+				'fix'   => $log->fix( $current ? HostLog::STATE_SERVED : HostLog::STATE_CHANGED ),
+				'learn' => $current ? '' : $log->learn_more( HostLog::STATE_CHANGED ),
+			);
+		}
+		$copied = array_column( $rows, 'file' );
+		foreach ( (array) $scan['results'] as $key => $result ) {
+			$relative = substr( (string) $key, 5 );
+			if ( 0 !== strpos( (string) $key, 'file:' ) || 'stored' === ( $result['state'] ?? '' ) || in_array( $relative, $copied, true ) ) {
+				continue;
+			}
+			$rows[] = array(
+				'file'  => $relative,
+				'size'  => '-',
+				'state' => (string) ( $result['cause'] ?? '' ),
+				'fix'   => $log->fix( HostLog::STATE_STYLESHEET ),
+				'learn' => '',
+			);
+		}
+		usort( $rows, static fn( array $a, array $b ): int => strcmp( $a['file'], $b['file'] ) );
+		return $rows;
 	}
 
 	/**

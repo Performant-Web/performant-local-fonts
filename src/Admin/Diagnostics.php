@@ -80,6 +80,9 @@ final class Diagnostics {
 		if ( 'done' === $scan['status'] && $log->has_removed_since( (int) $scan['finished'] ) ) {
 			return array( 'notice-warning', __( 'New Google font found: Scan again', 'performant-local-fonts' ), '' );
 		}
+		if ( 0 < $store->changed_copies() ) {
+			return array( 'notice-warning', HostLog::STATE_CHANGED, __( 'A stylesheet file changed after the last Scan, so its original loads and may ask Google for fonts.', 'performant-local-fonts' ) );
+		}
 		if ( array() !== $failed || array() !== $log->open_rows() ) {
 			return array( 'notice-warning', __( 'Some fonts not replaced', 'performant-local-fonts' ), __( 'See the table below for each one and what to do.', 'performant-local-fonts' ) );
 		}
@@ -206,6 +209,7 @@ final class Diagnostics {
 		return array(
 			array( 'Map entries', (string) count( $store->all() ) ),
 			array( 'Map bytes', (string) $store->map_bytes() ),
+			array( 'Copied stylesheet files', count( $store->copies() ) . ' (' . $store->changed_copies() . ' changed since the Scan)' ),
 			array( 'Folder writable', $store->writable() ? 'yes' : 'no' ),
 			array( 'WP-Cron next scan batch', false === $next ? 'none' : gmdate( 'Y-m-d H:i:s', (int) $next ) . ' UTC' ),
 			array( 'DISABLE_WP_CRON', defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ? 'yes' : 'no' ),

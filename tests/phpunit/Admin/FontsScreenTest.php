@@ -8,6 +8,7 @@
 namespace Performant\LocalFonts\Tests\Admin;
 
 use Performant\LocalFonts\Admin\FontsScreen;
+use Performant\LocalFonts\Fetch\FileCopier;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Scan\PageSampler;
 use Performant\LocalFonts\Scan\ScanJob;
@@ -48,6 +49,9 @@ class FontsScreenTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		( new FontStore() )->delete_all();
+		if ( file_exists( WP_CONTENT_DIR . '/' . self::COPY ) ) {
+			unlink( WP_CONTENT_DIR . '/' . self::COPY ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test cleanup.
+		}
 		parent::tear_down();
 	}
 
@@ -303,5 +307,81 @@ class FontsScreenTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_script_is( FontsScreen::SLUG, 'enqueued' ) );
 		$screen->enqueue( get_plugin_page_hookname( FontsScreen::SLUG, 'options-general.php' ) );
 		$this->assertTrue( wp_script_is( FontsScreen::SLUG, 'enqueued' ) );
+	}
+
+	const COPY = 'perffonts-screen-legacy.css';
+
+	/**
+	 * A stored copy of a local stylesheet, as a Scan makes one.
+	 */
+	private function stored_copy(): void {
+		$store = new FontStore();
+		// The fixture imports Poppins; it must already be stored, or the copy would fetch it over HTTP.
+		$store->put_family( 'https://fonts.googleapis.com/css2?family=Poppins:wght@400', '/* poppins */', array(), array( 'Poppins' ) );
+		$path = WP_CONTENT_DIR . '/' . self::COPY;
+		copy( dirname( __DIR__, 2 ) . '/fixtures/themes/perffonts-fixture/legacy.css', $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		touch( $path, time() - 100 ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		clearstatcache();
+		$this->assertTrue( FileCopier::copy( FileCopier::check( content_url( '/' . self::COPY ) ), $store ) );
+	}
+
+	public function test_a_current_copy_is_listed_as_served_and_the_header_is_not_amber(): void {
+		$this->stored_copy();
+		$this->scan();
+		$html = $this->html();
+		$this->assertStringContainsString( 'Stylesheet files', $html );
+		$this->assertStringContainsString( self::COPY, $html );
+		$this->assertStringContainsString( 'Served from a local copy', $html );
+		$this->assertStringNotContainsString( HostLog::STATE_CHANGED, $html );
+	}
+
+	public function test_a_changed_source_turns_the_row_and_the_header_amber(): void {
+		$this->stored_copy();
+		$this->scan();
+		touch( WP_CONTENT_DIR . '/' . self::COPY, time() + 50 ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		clearstatcache();
+		$html = $this->html();
+		$this->assertStringContainsString( 'perffonts-status"><p><strong>' . HostLog::STATE_CHANGED, $html );
+		$this->assertGreaterThanOrEqual( 2, substr_count( $html, HostLog::STATE_CHANGED ) );
+		$this->assertStringContainsString( 'Learn more', $html );
+	}
+
+	public function test_a_file_the_scan_did_not_copy_shows_its_cause(): void {
+		$this->scan(
+			array(
+				'results' => array(
+					'file:themes/big/huge.css' => array(
+						'state'    => 'skipped',
+						'families' => array(),
+						'cause'    => 'Larger than 1 MB: not copied',
+					),
+				),
+			)
+		);
+		$html = $this->html();
+		$this->assertStringContainsString( 'Stylesheet files', $html );
+		$this->assertStringContainsString( 'themes/big/huge.css', $html );
+		$this->assertStringContainsString( 'Larger than 1 MB: not copied', $html );
+	}
+
+	public function test_file_results_are_not_listed_as_families(): void {
+		$this->scan(
+			array(
+				'results' => array(
+					'file:themes/big/huge.css' => array(
+						'state'    => 'skipped',
+						'families' => array(),
+						'cause'    => 'Larger than 1 MB: not copied',
+					),
+				),
+			)
+		);
+		// The one family in the Scan is "Not stored"; a file result listed as a family would make a second row.
+		$this->assertSame( 1, substr_count( $this->html(), 'Not stored' ) );
+	}
+
+	public function test_no_stylesheet_section_without_copies_or_file_results(): void {
+		$this->scan();
+		$this->assertStringNotContainsString( 'Stylesheet files', $this->html() );
 	}
 }
