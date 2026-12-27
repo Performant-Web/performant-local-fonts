@@ -8,8 +8,11 @@
 namespace Performant\LocalFonts\Tests;
 
 use FilesystemIterator;
+use Performant\LocalFonts\Fetch\FileCopier;
 use Performant\LocalFonts\Lifecycle;
+use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Scan\ScanJob;
+use Performant\LocalFonts\Serve\FileSwap;
 use Performant\LocalFonts\Store\FontStore;
 use Performant\LocalFonts\Tests\Lab\GoogleFontsStub;
 use RecursiveDirectoryIterator;
@@ -48,6 +51,34 @@ class NoForeignWritesTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'done', $state['status'] );
 		$this->assertNotEmpty( ( new FontStore() )->all(), 'The Scan stored families, so it did write.' );
+		$this->assertSame( $before, $after );
+	}
+
+	public function test_copying_and_serving_a_stylesheet_file_leaves_the_original_alone() {
+		$store   = new FontStore();
+		$poppins = 'https://fonts.googleapis.com/css2?family=Poppins:wght@400';
+		$store->delete_all();
+		$store->put_family( $poppins, '/* poppins */', array(), array( 'Poppins' ) );
+		$name = 'perffonts-test-legacy.css';
+		$path = WP_CONTENT_DIR . '/' . $name;
+		file_put_contents( $path, file_get_contents( dirname( __DIR__ ) . '/fixtures/themes/perffonts-fixture/legacy.css' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		wp_upload_dir();
+		$bytes = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		clearstatcache();
+		$mtime  = filemtime( $path );
+		$before = $this->snapshot();
+
+		$checked = FileCopier::check( content_url( '/' . $name ) );
+		$this->assertTrue( FileCopier::copy( $checked, $store ) );
+		$swap = new FileSwap( $store, new HostLog() );
+		$this->assertSame( $store->copy_url( $name ), $swap->swap( content_url( '/' . $name ) . '?ver=1' ) );
+
+		$after = $this->snapshot();
+		clearstatcache();
+		$same = file_get_contents( $path ) === $bytes && filemtime( $path ) === $mtime; // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		unlink( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		$this->assertTrue( $same );
+		unset( $before[ wp_normalize_path( $path ) ], $after[ wp_normalize_path( $path ) ] );
 		$this->assertSame( $before, $after );
 	}
 
