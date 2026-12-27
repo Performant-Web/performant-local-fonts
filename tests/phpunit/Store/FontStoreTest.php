@@ -206,4 +206,38 @@ class FontStoreTest extends \WP_UnitTestCase {
 		);
 		$this->assertStringStartsWith( 'https://cdn.example.com/up/', (string) $this->store->local_url( self::LONE ) );
 	}
+
+	public function test_copies_are_ignored_by_all_and_has_families_and_removed_by_delete_all() {
+		$this->assertTrue( $this->store->put_copy( 'themes/t/a.css', 'a{}', 3, 100, array( 'abc' ) ) );
+		$this->assertSame( array(), $this->store->all() );
+		wp_cache_delete( 'alloptions', 'options' );
+		$this->assertFalse( $this->store->has_families() );
+		$this->assertSame( 'a{}', $this->read( Lifecycle::folder() . '/' . $this->store->copies()['themes/t/a.css']['path'] ) );
+		$this->assertStringContainsString( '/performant-local-fonts/files/', (string) $this->store->copy_url( 'themes/t/a.css' ) );
+
+		$this->assertTrue( $this->store->put_family( self::URL, 'x', array(), array( 'Inter' ) ) );
+		wp_cache_delete( 'alloptions', 'options' );
+		$this->assertTrue( $this->store->has_families() );
+		$this->assertCount( 1, $this->store->all() );
+
+		$this->store->delete_all();
+		$this->assertSame( array(), $this->store->copies() );
+		$this->assertSame( array(), $this->leftovers() );
+		$this->assertSame( array(), get_option( FontStore::OPTION ) );
+	}
+
+	public function test_put_copy_failing_leaves_no_folder_and_no_record() {
+		$this->assertFalse( $this->store->put_copy( 'themes/t/odd.txt', 'a{}', 3, 100, array() ) );
+		$this->assertSame( array(), $this->store->copies() );
+		$this->assertSame( array(), (array) glob( Lifecycle::folder() . '/files/*' ) );
+	}
+
+	public function test_delete_copy_removes_folder_and_record() {
+		$this->store->put_copy( 'themes/t/a.css', 'a{}', 3, 100, array() );
+		$this->store->delete_copy( 'themes/t/a.css' );
+		$this->assertSame( array(), $this->store->copies() );
+		$this->assertNull( $this->store->copy_url( 'themes/t/a.css' ) );
+		$this->assertSame( array( 'files' ), $this->leftovers() );
+		$this->assertSame( array(), glob( Lifecycle::folder() . '/files/*/' ) );
+	}
 }

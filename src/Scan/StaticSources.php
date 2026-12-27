@@ -102,13 +102,11 @@ final class StaticSources {
 	 * @param string $src The style's src.
 	 */
 	private function log_stylesheet_file( string $src ): void {
-		$base = content_url( '/' );
-		$path = (string) wp_parse_url( $src, PHP_URL_PATH );
-		if ( ! str_starts_with( $src, $base ) || ! str_ends_with( $path, '.css' ) ) {
+		$relative = self::content_css_path( $src );
+		if ( null === $relative ) {
 			return;
 		}
-		$relative = ltrim( substr( $path, strlen( (string) wp_parse_url( $base, PHP_URL_PATH ) ) ), '/' );
-		$file     = WP_CONTENT_DIR . '/' . $relative;
+		$file = WP_CONTENT_DIR . '/' . $relative;
 		if ( str_contains( $relative, '..' ) || ! is_file( $file ) || ! is_readable( $file ) ) {
 			return;
 		}
@@ -118,6 +116,21 @@ final class StaticSources {
 				$this->log->record( 'fonts.googleapis.com', HostLog::STATE_STYLESHEET, $relative, '' );
 			}
 		}
+	}
+
+	/**
+	 * The path from wp-content of a style src that is a .css file under content_url(), else null. Shared with
+	 * Fetch\FileCopier, which checks the file itself.
+	 *
+	 * @param string $src A style's src.
+	 */
+	public static function content_css_path( string $src ): ?string {
+		$base = content_url( '/' );
+		$path = (string) wp_parse_url( $src, PHP_URL_PATH );
+		if ( ! str_starts_with( $src, $base ) || ! str_ends_with( $path, '.css' ) ) {
+			return null;
+		}
+		return ltrim( substr( $path, strlen( (string) wp_parse_url( $base, PHP_URL_PATH ) ) ), '/' );
 	}
 
 	/**
