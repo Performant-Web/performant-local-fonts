@@ -46,7 +46,6 @@ test.describe( 'Elementor', () => {
 		const requests = await recordRequests( page, new URL( baseURL as string ).host );
 		const response = await page.goto( path, { waitUntil: 'load' } );
 		const html = await ( response as NonNullable< typeof response > ).text();
-		await page.waitForLoadState( 'networkidle' );
 
 		await expect( page.getByText( 'Elementor heading' ) ).toBeVisible();
 		// Elementor enqueued its own stylesheet for Lora, and the swap points it at the site.
