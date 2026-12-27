@@ -8,6 +8,7 @@
 namespace Performant\LocalFonts\Tests\Scan;
 
 use Performant\LocalFonts\Detect\GoogleUrl;
+use Performant\LocalFonts\Fetch\FileCopier;
 use Performant\LocalFonts\Lifecycle;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Scan\PageSampler;
@@ -63,6 +64,12 @@ class ScanJobTest extends WP_UnitTestCase {
 			wp_delete_file( Lifecycle::folder() . '/index.php' );
 			rmdir( Lifecycle::folder() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Test cleanup.
 		}
+		foreach ( $this->handles as $handle ) {
+			wp_dequeue_style( $handle );
+			wp_deregister_style( $handle );
+		}
+		$this->handles = array();
+
 		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As above.
 		parent::tear_down();
 	}
@@ -202,6 +209,7 @@ class ScanJobTest extends WP_UnitTestCase {
 	public function test_core_open_sans_counts_only_when_something_enqueues_it() {
 		$this->page = '<html></html>';
 		// wp_enqueue_style() with no src would not register the handle, so register it first.
+		$this->handles[] = 'perffonts-test-uses-open-sans';
 		wp_register_style( 'perffonts-test-uses-open-sans', false, array( 'open-sans' ), '1' );
 		wp_enqueue_style( 'perffonts-test-uses-open-sans' );
 
@@ -216,6 +224,8 @@ class ScanJobTest extends WP_UnitTestCase {
 
 	public function test_local_stylesheet_file_with_a_google_import_is_logged_by_its_path() {
 		$src = plugins_url( 'tests/fixtures/css/imports-google.css', PERFFONTS_FILE );
+
+		$this->handles[] = 'perffonts-test-import';
 		wp_register_style( 'perffonts-test-import', $src, array(), '1' );
 		$this->page = '<html></html>';
 
@@ -290,6 +300,8 @@ class ScanJobTest extends WP_UnitTestCase {
 
 	public function test_a_site_style_depending_on_wp_editor_font_keeps_its_google_url() {
 		$this->page = '<html></html>';
+
+		$this->handles[] = 'perffonts-test-uses-editor-font';
 		wp_register_style( 'perffonts-test-uses-editor-font', false, array( 'wp-editor-font' ), '1' );
 		wp_enqueue_style( 'perffonts-test-uses-editor-font' );
 
@@ -352,7 +364,8 @@ class ScanJobTest extends WP_UnitTestCase {
 	private function css_file( string $name, string $family, bool $enqueue = true ): string {
 		$path = WP_CONTENT_DIR . '/' . $name;
 		file_put_contents( $path, '@import url("https://fonts.googleapis.com/css2?family=' . $family . '");' . "\n" . '.a{color:red}' ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
-		$this->files[] = $path;
+		$this->files[]   = $path;
+		$this->handles[] = $name;
 		wp_register_style( $name, content_url( '/' . $name ), array(), '1' );
 		if ( $enqueue ) {
 			wp_enqueue_style( $name );
@@ -366,6 +379,13 @@ class ScanJobTest extends WP_UnitTestCase {
 	 * @var string[]
 	 */
 	private $files = array();
+
+	/**
+	 * Style handles this test registered, deregistered in tear_down().
+	 *
+	 * @var string[]
+	 */
+	private $handles = array();
 
 	private function remove_css_files(): void {
 		foreach ( $this->files as $path ) {
@@ -434,10 +454,14 @@ class ScanJobTest extends WP_UnitTestCase {
 		);
 
 		$state = ( new ScanJob() )->run_all();
+		// The cause the Scan logged for the second file must be the copy cap's own error code, not any other failure.
+		$capped = FileCopier::copy( FileCopier::check( content_url( '/' . $names[1] ) ), new FontStore() );
 		$this->remove_css_files();
 
 		$this->assertSame( 'done', $state['status'] );
 		$this->assertCount( 1, ( new FontStore() )->copies() );
+		$this->assertInstanceOf( WP_Error::class, $capped );
+		$this->assertSame( 'perffonts_copy_limit', $capped->get_error_code() );
 		$this->assertSame( 'skipped', $state['results'][ 'file:' . $names[1] ]['state'] );
 		$rows = $this->rows_with_state( HostLog::STATE_STYLESHEET );
 		$this->assertCount( 1, $rows );
