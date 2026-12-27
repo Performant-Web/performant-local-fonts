@@ -15,7 +15,7 @@ use Performant\LocalFonts\Store\FontStore;
  * Front end only. A copy is served only while its source has the size and mtime the Scan recorded (SPEC §7);
  * one stat of the source per swapped file, no query (SPEC §10).
  */
-final class FileSwap {
+class FileSwap {
 
 	/**
 	 * The font map.
@@ -69,12 +69,23 @@ final class FileSwap {
 		if ( null === $relative || null === $record || str_contains( $relative, '..' ) ) {
 			return $src;
 		}
-		$stat = @stat( WP_CONTENT_DIR . '/' . $relative ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions -- One stat of the source; a missing file is "changed".
+		$stat = $this->stat_source( WP_CONTENT_DIR . '/' . $relative );
 		if ( is_array( $stat ) && $stat['size'] === (int) $record['size'] && $stat['mtime'] === (int) $record['mtime'] ) {
 			return $this->store->copy_url( $relative ) ?? $src;
 		}
 		$page = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( (string) $_SERVER['REQUEST_URI'] ) ) : '';
 		$this->log->add_if_new( 'fonts.googleapis.com', HostLog::STATE_CHANGED, $relative, $page );
 		return $src;
+	}
+
+	/**
+	 * One stat of the source. A missing file is null, which counts as changed. Protected so a test can count the calls.
+	 *
+	 * @param string $path Absolute path of the source.
+	 * @return array<int|string,mixed>|null
+	 */
+	protected function stat_source( string $path ): ?array {
+		$stat = @stat( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions -- One stat of the source; a missing file is "changed".
+		return is_array( $stat ) ? $stat : null;
 	}
 }

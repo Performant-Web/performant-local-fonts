@@ -155,7 +155,7 @@ class CommandTest extends WP_UnitTestCase {
 		$out = implode( "\n", $command->lines );
 		$this->assertNull( $command->halted );
 		$this->assertMatchesRegularExpression( '/^\S+: copied$/m', $out );
-		$this->assertMatchesRegularExpression( '/^\S+: not copied \(Only 3 stylesheet files are copied: not copied\)$/m', $out );
+		$this->assertMatchesRegularExpression( '/^\S+: not copied \(Only 1 stylesheet file is copied: not copied\)$/m', $out );
 	}
 
 	public function test_status_shows_current_then_changed_since_the_scan() {

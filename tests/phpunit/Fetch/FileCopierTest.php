@@ -157,20 +157,18 @@ class FileCopierTest extends \WP_UnitTestCase {
 		$this->assertSame( "Can't read the file: not copied", $result->get_error_message() );
 	}
 
-	public function test_a_fourth_file_is_refused_but_a_stored_one_can_be_copied_again() {
+	public function test_a_file_past_the_cap_is_refused_but_a_stored_one_can_be_copied_again() {
 		$this->store_poppins();
-		foreach ( array( 'a', 'b', 'c', 'd' ) as $name ) {
+		foreach ( array( 'a', 'b' ) as $name ) {
 			$checked[ $name ] = FileCopier::check( $this->make( "perffonts-test-$name.css", '@import url("' . self::POPPINS . '");' ) );
 		}
-		foreach ( array( 'a', 'b', 'c' ) as $name ) {
-			$this->assertTrue( FileCopier::copy( $checked[ $name ], $this->store ) );
-		}
-		$result = FileCopier::copy( $checked['d'], $this->store );
+		$this->assertTrue( FileCopier::copy( $checked['a'], $this->store ) );
+		$result = FileCopier::copy( $checked['b'], $this->store );
 		$this->assertWPError( $result );
 		$this->assertSame( 'perffonts_copy_limit', $result->get_error_code() );
-		$this->assertSame( 'Only 3 stylesheet files are copied: not copied', $result->get_error_message() );
-		$this->assertTrue( FileCopier::copy( $checked['b'], $this->store ) );
-		$this->assertCount( 3, $this->store->copies() );
+		$this->assertSame( 'Only 1 stylesheet file is copied: not copied', $result->get_error_message() );
+		$this->assertTrue( FileCopier::copy( $checked['a'], $this->store ) );
+		$this->assertCount( 1, $this->store->copies() );
 	}
 
 	public function test_the_source_file_is_not_changed() {
