@@ -341,4 +341,148 @@ class ScanJobTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'done', ( new ScanJob() )->run_all()['status'] );
 	}
+
+	/**
+	 * A stylesheet file in wp-content that @imports one Google family, registered and optionally enqueued.
+	 *
+	 * @param string $name    File name.
+	 * @param string $family  Google family query value.
+	 * @param bool   $enqueue Whether to enqueue it.
+	 */
+	private function css_file( string $name, string $family, bool $enqueue = true ): string {
+		$path = WP_CONTENT_DIR . '/' . $name;
+		file_put_contents( $path, '@import url("https://fonts.googleapis.com/css2?family=' . $family . '");' . "\n" . '.a{color:red}' ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		$this->files[] = $path;
+		wp_register_style( $name, content_url( '/' . $name ), array(), '1' );
+		if ( $enqueue ) {
+			wp_enqueue_style( $name );
+		}
+		return $name;
+	}
+
+	/**
+	 * Files to remove after the test.
+	 *
+	 * @var string[]
+	 */
+	private $files = array();
+
+	private function remove_css_files(): void {
+		foreach ( $this->files as $path ) {
+			wp_delete_file( $path );
+		}
+		$this->files = array();
+	}
+
+	public function test_the_copy_is_a_step_of_its_own_after_the_four_families() {
+		update_option( 'perffonts_fixture_legacy', 1 );
+		$this->fixture_theme();
+		$job   = new ScanJob();
+		$state = $job->run_all();
+
+		$this->assertSame( 'done', $state['status'] );
+		$this->assertSame( array( 'Inter', 'Lora', 'Poppins', 'Roboto Mono' ), $this->stored_families() );
+		$this->assertSame( 'file-import', $state['finds'][ GoogleUrl::hash( 'https://fonts.googleapis.com/css2?family=Poppins:wght@400' ) ]['sources'][0]['type'] );
+		$this->assertCount( 1, $state['copies'] );
+		$this->assertSame( 'stored', $state['results'][ 'file:' . $state['copies'][0]['relative'] ]['state'] );
+		$this->assertCount( 1, ( new FontStore() )->copies() );
+	}
+
+	public function test_copy_runs_in_its_own_batch_after_the_last_family() {
+		update_option( 'perffonts_fixture_legacy', 1 );
+		$this->fixture_theme();
+		$job      = new ScanJob();
+		$families = array();
+		$id       = $job->start();
+		$this->assertIsString( $id );
+		$copied_at = null;
+		for ( $i = 0; $i < 30; $i++ ) {
+			if ( 'running' !== $job->status()['status'] ) {
+				break;
+			}
+			$job->run_batch( $id );
+			if ( null === $copied_at && array() !== ( new FontStore() )->copies() ) {
+				$copied_at = $job->status()['step'];
+				$families  = $this->stored_families();
+			}
+		}
+		$this->assertCount( 4, $families );
+		$this->assertSame( $copied_at, $job->status()['step'] );
+		$this->assertSame( 'done', $job->status()['status'] );
+	}
+
+	public function test_a_failed_family_means_no_copy_and_the_scan_still_ends_done() {
+		update_option( 'perffonts_fixture_legacy', 1 );
+		$this->fixture_theme();
+		$this->stub->uninstall();
+		$poppins    = GoogleUrl::normalise( 'https://fonts.googleapis.com/css2?family=Poppins:wght@400' );
+		$this->stub = GoogleFontsStub::install( array( $poppins => array( 'status' => 404 ) ) );
+
+		$state = ( new ScanJob() )->run_all();
+
+		$this->assertSame( 'done', $state['status'] );
+		$this->assertSame( array(), ( new FontStore() )->copies() );
+		$this->assertSame( 'failed', $state['results'][ GoogleUrl::hash( $poppins ) ]['state'] );
+		$this->assertSame( 'failed', $state['results'][ 'file:' . $state['copies'][0]['relative'] ]['state'] );
+	}
+
+	public function test_the_fourth_file_is_not_copied_and_its_row_says_why() {
+		$this->page = '<html></html>';
+		$names      = array(
+			$this->css_file( 'perffonts-t1.css', 'Lora' ),
+			$this->css_file( 'perffonts-t2.css', 'Poppins:wght@400' ),
+			$this->css_file( 'perffonts-t3.css', 'Roboto+Mono' ),
+			$this->css_file( 'perffonts-t4.css', 'Inter:wght@400' ),
+		);
+
+		$state = ( new ScanJob() )->run_all();
+		$this->remove_css_files();
+
+		$this->assertSame( 'done', $state['status'] );
+		$this->assertCount( 3, ( new FontStore() )->copies() );
+		$this->assertSame( 'skipped', $state['results'][ 'file:' . $names[3] ]['state'] );
+		$rows = $this->rows_with_state( HostLog::STATE_STYLESHEET );
+		$this->assertCount( 1, $rows );
+		$this->assertStringEndsWith( '(Only 3 stylesheet files are copied: not copied)', $rows[0]['source'] );
+	}
+
+	public function test_a_registered_style_nothing_enqueues_is_logged_not_copied() {
+		$this->page = '<html></html>';
+		$name       = $this->css_file( 'perffonts-t5.css', 'Lora', false );
+
+		$state = ( new ScanJob() )->run_all();
+		$this->remove_css_files();
+
+		$this->assertSame( array(), $state['copies'] );
+		$this->assertSame( array(), ( new FontStore() )->copies() );
+		$rows = $this->rows_with_state( HostLog::STATE_STYLESHEET );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( $name, $rows[0]['source'] );
+	}
+
+	public function test_a_second_scan_deletes_the_copy_of_a_file_no_longer_enqueued() {
+		$this->page = '<html></html>';
+		$name       = $this->css_file( 'perffonts-t6.css', 'Lora' );
+		( new ScanJob() )->run_all();
+		$store = new FontStore();
+		$this->assertArrayHasKey( $name, $store->copies() );
+		$folder = dirname( Lifecycle::folder() . '/' . $store->copies()[ $name ]['path'] );
+
+		wp_dequeue_style( $name );
+		( new ScanJob() )->run_all();
+		$this->remove_css_files();
+
+		$this->assertSame( array(), ( new FontStore() )->copies() );
+		$this->assertDirectoryDoesNotExist( $folder );
+	}
+
+	public function test_without_the_fixture_option_nothing_is_copied() {
+		$this->fixture_theme();
+
+		$state = ( new ScanJob() )->run_all();
+
+		$this->assertSame( array(), $state['copies'] );
+		$this->assertSame( array(), ( new FontStore() )->copies() );
+		$this->assertSame( array( 'Inter', 'Lora', 'Roboto Mono' ), $this->stored_families() );
+	}
 }

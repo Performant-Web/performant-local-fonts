@@ -8,6 +8,7 @@
 namespace Performant\LocalFonts\Scan;
 
 use Performant\LocalFonts\Detect\HtmlScanner;
+use Performant\LocalFonts\Fetch\FileCopier;
 use Performant\LocalFonts\Fetch\Fetcher;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Store\FontStore;
@@ -137,6 +138,7 @@ final class ScanJob {
 				'pages'    => array(),
 				'finds'    => array(),
 				'files'    => array(),
+				'copies'   => array(),
 				'results'  => array(),
 				'message'  => '',
 			)
@@ -153,6 +155,7 @@ final class ScanJob {
 		$step   = (int) $state['step'];
 		$pages  = count( $state['pages'] );
 		$hashes = array_keys( $state['finds'] );
+		$lone   = $pages + count( $hashes ) + count( $state['files'] );
 
 		if ( 0 === $step ) {
 			$state = ( new StaticSources( $this->log ) )->read( $state );
@@ -163,6 +166,11 @@ final class ScanJob {
 			$state = $this->record( $state, $hash, ( new Fetcher( $this->store ) )->fetch( (string) $state['finds'][ $hash ]['url'] ) );
 		} elseif ( $step - $pages - count( $hashes ) - 1 < count( $state['files'] ) ) {
 			$state = $this->fetch_file( $state, $step - $pages - count( $hashes ) - 1 );
+		} elseif ( $step - $lone - 1 < count( (array) ( $state['copies'] ?? array() ) ) ) {
+			$state = $this->copy_file( $state, $step - $lone - 1 );
+			if ( 'running' !== $state['status'] ) {
+				return $state;
+			}
 		} else {
 			return $this->finish( $state );
 		}
@@ -232,6 +240,53 @@ final class ScanJob {
 	}
 
 	/**
+	 * Copy one enqueued stylesheet file, after every family is fetched (F9). A file not copied gets a log row with the
+	 * cause; only an unwritable folder ends the Scan.
+	 *
+	 * @param array<string, mixed> $state The job state.
+	 * @param int                  $index The file's place in the list.
+	 * @return array<string, mixed>
+	 */
+	private function copy_file( array $state, int $index ): array {
+		$this->prune_copies( $state );
+		$item     = $state['copies'][ $index ];
+		$relative = (string) $item['relative'];
+		$checked  = FileCopier::check( (string) $item['src'] );
+		$done     = is_wp_error( $checked ) ? $checked : FileCopier::copy( $checked, $this->store );
+		$result   = array(
+			'state' => 'stored',
+			'cause' => '',
+		);
+		if ( is_wp_error( $done ) ) {
+			$result = array(
+				'state' => 'perffonts_copy_limit' === $done->get_error_code() ? 'skipped' : 'failed',
+				'cause' => $done->get_error_message(),
+			);
+			( new StaticSources( $this->log ) )->log_stylesheet_file( $relative, $result['cause'] );
+		}
+		$state['results'][ 'file:' . $relative ] = $result;
+		if ( is_wp_error( $done ) && 'perffonts_copy_unwritable' === $done->get_error_code() && ! $this->store->writable() ) {
+			$state['message'] = "Can't write to wp-content/uploads/performant-local-fonts";
+			return $this->finish( $state, true );
+		}
+		return $state;
+	}
+
+	/**
+	 * Delete the copy of every file this Scan did not find, so a stale copy never serves (SPEC §7).
+	 *
+	 * @param array<string, mixed> $state The job state.
+	 */
+	private function prune_copies( array $state ): void {
+		$kept = array_column( (array) ( $state['copies'] ?? array() ), 'relative' );
+		foreach ( array_keys( $this->store->copies() ) as $relative ) {
+			if ( ! in_array( $relative, $kept, true ) ) {
+				$this->store->delete_copy( (string) $relative );
+			}
+		}
+	}
+
+	/**
 	 * Keep a fetch result. A failure with the folder not writable ends the Scan as failed (SPEC §9 Admin UI, F3).
 	 *
 	 * @param array<string, mixed> $state  The job state.
@@ -256,6 +311,7 @@ final class ScanJob {
 	 * @return array<string, mixed>
 	 */
 	private function finish( array $state, bool $unwritable = false ): array {
+		$this->prune_copies( $state );
 		$messages = '' === $state['message'] ? array() : array( $state['message'] );
 		$failed   = array_filter( $state['pages'], static fn( array $page ): bool => 'failed' === $page['status'] );
 		if ( array() !== $failed && count( $failed ) === count( $state['pages'] ) ) {

@@ -41,7 +41,7 @@ class Command {
 	}
 
 	/**
-	 * Show the stored families, the total size, the last Scan and the font host log's open rows.
+	 * Show the stored families, the copied stylesheet files, the total size, the last Scan and the font host log's open rows.
 	 *
 	 * ## OPTIONS
 	 *
@@ -71,6 +71,10 @@ class Command {
 			$this->table( $rows, array( 'families', 'files', 'size' ), $format );
 			$this->line( 'Total size: ' . size_format( $store->total_bytes() ) );
 			$this->line( 'Last Scan: ' . ( null !== $scan && $scan['finished'] ? gmdate( 'Y-m-d H:i:s', (int) $scan['finished'] ) . ' UTC' : 'not finished' ) );
+		}
+		$copies = $this->copy_rows();
+		if ( array() !== $copies ) {
+			$this->table( $copies, array( 'file', 'size', 'state' ), $format );
 		}
 		$open = array_map(
 			static fn( array $row ): array => array(
@@ -106,6 +110,26 @@ class Command {
 	}
 
 	/**
+	 * The stored stylesheet copies, as the "Copied stylesheet files" table: Current while the source is unchanged.
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function copy_rows(): array {
+		$rows = array();
+		foreach ( ( new FontStore() )->copies() as $relative => $record ) {
+			clearstatcache( true, WP_CONTENT_DIR . '/' . $relative );
+			$stat   = @stat( WP_CONTENT_DIR . '/' . $relative ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions -- One stat; a missing file is "changed".
+			$same   = is_array( $stat ) && $stat['size'] === (int) $record['size'] && $stat['mtime'] === (int) $record['mtime'];
+			$rows[] = array(
+				'file'  => (string) $relative,
+				'size'  => size_format( (int) $record['size'] ),
+				'state' => $same ? 'Current' : 'Changed since the Scan',
+			);
+		}
+		return $rows;
+	}
+
+	/**
 	 * One line per Google stylesheet and lone file.
 	 *
 	 * @param array<string,mixed> $state The finished Scan state.
@@ -120,6 +144,12 @@ class Command {
 		foreach ( $state['files'] as $file ) {
 			$result  = $state['results'][ md5( $file['url'] ) ] ?? null;
 			$lines[] = $this->line_for( array( $file['family'] ), array( 'font-face' ), $result );
+		}
+		foreach ( (array) ( $state['copies'] ?? array() ) as $copy ) {
+			$result  = $state['results'][ 'file:' . $copy['relative'] ] ?? null;
+			$lines[] = null !== $result && 'stored' === $result['state']
+				? $copy['relative'] . ': copied'
+				: sprintf( '%s: not copied (%s)', $copy['relative'], $result['cause'] ?? 'not run' );
 		}
 		return $lines;
 	}
