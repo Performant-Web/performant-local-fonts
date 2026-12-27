@@ -247,7 +247,7 @@ The map is autoloaded because the front end needs it on every page that has a Go
 ## 11. Compatibility
 
 - Versions: `research/PRODUCTION_PROFILE.md` floors and matrix.
-- Runs alongside the conflict set, plus: Elementor, LiteSpeed Cache and WP Super Cache (page cache and CSS combining), and a theme fixture of 6 to 8 popular themes that load Google fonts (the developer picks them from wordpress.org's popular themes and lists them in the repo).
+- Runs alongside the conflict set, plus: Elementor, LiteSpeed Cache and WP Super Cache (page cache and CSS combining), and a theme fixture of 6 to 8 popular themes that load Google fonts (the developer picks them from wordpress.org's popular themes and lists them in `tests/e2e/themes.json`, each with a pinned version; all classic, see §15.9).
 - Multisite: supported. Each site scans and stores its own fonts in its own uploads folder; network activation works with no network screen.
 - Block themes and classic themes; block and classic editors are unaffected (the front end only).
 - Not a WooCommerce product.
@@ -299,6 +299,7 @@ Edge cases to test: a page-cache plugin serving a page cached before the Scan (t
 6. **Parity table:** built from the research's reading of OMGF's page; re-read it before the first release. *Checked before release.*
 7. **(v0.2) Autoload with copies:** whether 3 copied files fit in `perffonts_map` under the 3 KB budget with 10 families. If not, the developer reports the measured size on the issue; the cap of 3 files is lowered, not the budget raised. *The developer, in the F9 issue.*
 8. **(v0.2) Page cache:** a page cached before the Scan keeps the original file URL; the screen says to clear the page cache after a Scan (as in §12 edge cases). Whether a cache plugin's own minified copy of an enqueued file (a handle's URL rewritten before ours) is still seen by `style_loader_src` is not verified. *The developer, in the compatibility issue.*
+9. **Popular block themes and Google fonts:** answered on 2026-12-27 (#57). None of the popular block themes checked loads a Google font on a default install; they ship their fonts with the theme or use system fonts. Checked on 2026-12-26 and 2026-12-27 by searching each theme's files for `fonts.googleapis.com` and `fonts.gstatic.com`: twentytwentytwo, extendable, yith-wonder, envo-blocks-store, ipsum, purple, elastra, raft, ollie, neve-fse, variations, bluehost-blueprint, envo-magazine-blocks and spectra-one (Google only in a font-install admin helper). Some popular classic themes do not either: a Scan on a default install found nothing for twentyfifteen 4.3, twentysixteen 3.9, twentyseventeen 4.2 (now bundled), sydney, popularfx, oceanwp, newsmatic, hybridmag, sinatra, vantage, inspiro, botiga, customify and zakra. The Lead dropped the two-block-theme minimum (#57): the fixture is 8 classic themes that do load Google fonts, in `tests/e2e/themes.json`.
 
 ## 16. Sources
 

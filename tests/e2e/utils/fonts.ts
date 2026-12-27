@@ -88,6 +88,54 @@ export function removePinnedPlugin( slug: string, installedHere: boolean ): void
 	}
 }
 
+const THEMES: { slug: string; version: string; note: string }[] = JSON.parse(
+	readFileSync( path.join( __dirname, '..', 'themes.json' ), 'utf8' )
+);
+
+/** The popular themes of SPEC §11 that load Google fonts, pinned in tests/e2e/themes.json. */
+export function pinnedThemes(): { slug: string; version: string; note: string }[] {
+	return THEMES;
+}
+
+/**
+ * Install (unless already there at the pinned version) and activate a theme from tests/e2e/themes.json.
+ * Returns whether this call installed it, so removePinnedTheme() deletes only what a spec added.
+ */
+export function addPinnedTheme( slug: string ): boolean {
+	const pin = THEMES.find( ( theme ) => theme.slug === slug );
+	if ( ! pin ) {
+		throw new Error( `${ slug } is not in tests/e2e/themes.json` );
+	}
+	const installed = wpCli( `theme get ${ slug } --field=version 2>/dev/null` ).trim() === pin.version;
+	if ( ! installed ) {
+		testsCli( `wp theme install ${ slug } --version=${ pin.version } --force` );
+	}
+	testsCli( `wp theme activate ${ slug }` );
+	return ! installed;
+}
+
+/** Delete a theme addPinnedTheme() installed, and its theme mods. The spec activates another theme first. */
+export function removePinnedTheme( slug: string, installedHere: boolean ): void {
+	if ( installedHere ) {
+		wpCli( `theme delete ${ slug }` );
+	}
+	wpCli( `option delete theme_mods_${ slug }` );
+}
+
+/** The Google stand-in alone: it answers Google, and adds no fonts of its own to the page. */
+export function setUpGoogleStub(): void {
+	testsCli(
+		`mkdir -p wp-content/mu-plugins && cp ${ PLUGIN }/tests/e2e/fixtures/google-stub.php wp-content/mu-plugins/perffonts-google-stub.php && wp option update perffonts_stub_themes_only 1`
+	);
+}
+
+/** Undo setUpGoogleStub(): clear the fonts and the Scan, remove the stand-in, back to a default theme. */
+export function tearDownGoogleStub(): void {
+	testsCli(
+		`wp local-fonts clear --yes; wp option delete perffonts_scan; wp option delete perffonts_stub_themes_only; rm -f wp-content/mu-plugins/perffonts-google-stub.php; wp theme activate $(wp theme list --field=name | grep -m1 '^twenty')`
+	);
+}
+
 /** The visitor's view: a browser context with no login cookie, so page caches and optimisers act. */
 export const LOGGED_OUT = { cookies: [], origins: [] };
 

@@ -1,0 +1,10 @@
+[
+	{ "slug": "storefront", "version": "4.6.2", "note": "enqueue: storefront-fonts, css?family=Source+Sans+Pro" },
+	{ "slug": "hestia", "version": "3.3.11", "note": "enqueue: hestia_fonts, css?family=Roboto|Roboto+Slab" },
+	{ "slug": "onepress", "version": "2.3.24", "note": "enqueue: onepress-fonts, css?family=Raleway|Open+Sans" },
+	{ "slug": "go", "version": "1.8.18", "note": "enqueue: go-fonts, css?family=Crimson+Text|Nunito+Sans" },
+	{ "slug": "ashe", "version": "2.276", "note": "enqueue: ashe-playfair-font and ashe-opensans-font, two css?family= stylesheets" },
+	{ "slug": "newsup", "version": "5.7.8", "note": "enqueue: newsup-fonts, css2?family=Inter&family=Montserrat" },
+	{ "slug": "envo-one", "version": "1.0.5", "note": "enqueue: envo-one-fonts, css?family=Lato (classic templates beside a theme.json)" },
+	{ "slug": "total", "version": "2.4.5", "note": "enqueue: total-fonts, css?family=Poppins|Oswald" }
+]

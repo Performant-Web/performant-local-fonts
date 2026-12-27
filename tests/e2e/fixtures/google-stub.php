@@ -5,6 +5,9 @@
  * tests/e2e/scan.spec.ts copies this file into the tests site's wp-content/mu-plugins and removes it afterwards.
  * It answers fonts.googleapis.com and fonts.gstatic.com from tests/fixtures/google, and makes the home page load
  * Inter (enqueued), Lora (a link) and Roboto Mono (an inline @import), as the fixture theme does.
+ * A stylesheet request with no recorded file gets CSS made from a template (perffonts_stub_css()), so the popular
+ * themes of tests/e2e/themes.json can be scanned without the network. The option perffonts_stub_themes_only
+ * (set by no-google-fonts.spec.ts) turns the three extra fonts off, so a theme's Scan finds only its own fonts.
  *
  * @package Performant\LocalFonts
  */
@@ -31,7 +34,9 @@ add_filter(
 			$query = (string) wp_parse_url( (string) $url, PHP_URL_QUERY );
 			$name  = 1 === preg_match( '/family=([^&:]+)/', $query, $m ) ? strtolower( str_replace( ' ', '-', urldecode( $m[1] ) ) ) : '';
 			$file  = WP_PLUGIN_DIR . '/performant-local-fonts/tests/fixtures/google/' . $name . '.css';
-			return is_readable( $file ) ? $ok( (string) file_get_contents( $file ), 'text/css' ) : $preempt; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture.
+			// Recorded responses keep priority.
+			$css = is_readable( $file ) ? (string) file_get_contents( $file ) : perffonts_stub_css( $query ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture.
+			return '' !== $css ? $ok( $css, 'text/css' ) : $preempt;
 		}
 		return $preempt;
 	},
@@ -39,12 +44,62 @@ add_filter(
 	3
 );
 
+/**
+ * Google-like CSS for every family in a css or css2 query: one latin @font-face per requested weight and style,
+ * each src a stub woff2 on fonts.gstatic.com (answered above).
+ *
+ * @param string $query The stylesheet URL's raw query.
+ */
+function perffonts_stub_css( string $query ): string {
+	$css = '';
+	preg_match_all( '/(?:^|&)family=([^&]+)/', $query, $matches );
+	foreach ( $matches[1] as $value ) {
+		foreach ( explode( '|', urldecode( $value ) ) as $family ) {
+			$parts = explode( ':', $family, 2 );
+			$name  = trim( $parts[0] );
+			$slug  = strtolower( str_replace( ' ', '-', $name ) );
+			foreach ( perffonts_stub_faces( $parts[1] ?? '' ) as $face ) {
+				list( $style, $weight ) = $face;
+				$css                   .= "/* latin */\n@font-face {\n  font-family: '{$name}';\n  font-style: {$style};\n  font-weight: {$weight};\n"
+					. "  src: url(https://fonts.gstatic.com/s/{$slug}/stub/{$slug}-{$style}-{$weight}-latin.woff2) format('woff2');\n"
+					. "  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F;\n}\n";
+			}
+		}
+	}
+	return $css;
+}
+
+/**
+ * The [style, weight] pairs an axis spec asks for: css2 ("ital,wght@0,400;1,700", "wght@300..700") or css
+ * ("400,400italic,700i"). None means regular 400.
+ *
+ * @param string $spec The part after the family name's colon.
+ * @return array<int, array{0: string, 1: string}>
+ */
+function perffonts_stub_faces( string $spec ): array {
+	$faces = array();
+	if ( str_contains( $spec, '@' ) ) {
+		list( $axes, $tuples ) = explode( '@', $spec, 2 );
+		$axes                  = explode( ',', $axes );
+		foreach ( explode( ';', $tuples ) as $tuple ) {
+			$values  = array_combine( $axes, array_pad( explode( ',', $tuple ), count( $axes ), '' ) );
+			$faces[] = array( '1' === ( $values['ital'] ?? '0' ) ? 'italic' : 'normal', $values['wght'] ?? '400' );
+		}
+	} elseif ( '' !== $spec ) {
+		foreach ( explode( ',', $spec ) as $variant ) {
+			$weight  = (string) (int) $variant;
+			$faces[] = array( preg_match( '/i(talic)?$/', $variant ) ? 'italic' : 'normal', '0' === $weight ? '400' : $weight );
+		}
+	}
+	return $faces ? $faces : array( array( 'normal', '400' ) );
+}
+
 // On the fixture theme the theme supplies these tags itself. Printing them here too would leave two Lora and two
 // Roboto Mono tags on the page, so a spec could not tell which one the swap changed.
 add_action(
 	'wp_enqueue_scripts',
 	static function () {
-		if ( 'perffonts-fixture' === get_stylesheet() ) {
+		if ( 'perffonts-fixture' === get_stylesheet() || get_option( 'perffonts_stub_themes_only' ) ) {
 			return;
 		}
 		wp_enqueue_style( 'perffonts-fixture-inter', 'https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap', array(), null ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Google's URL carries no version.
@@ -54,7 +109,7 @@ add_action(
 add_action(
 	'wp_head',
 	static function () {
-		if ( 'perffonts-fixture' === get_stylesheet() ) {
+		if ( 'perffonts-fixture' === get_stylesheet() || get_option( 'perffonts_stub_themes_only' ) ) {
 			return;
 		}
 		echo '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:ital@0;1&display=swap">' . "\n"; // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet
