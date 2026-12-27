@@ -35,6 +35,7 @@ class NoForeignWritesTest extends WP_UnitTestCase {
 	}
 
 	public function test_a_fixture_scan_writes_only_under_our_uploads_folder() {
+		update_option( 'perffonts_fixture_legacy', 1 );
 		( new FontStore() )->delete_all();
 		delete_option( ScanJob::OPTION );
 		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As above.
@@ -44,10 +45,18 @@ class NoForeignWritesTest extends WP_UnitTestCase {
 		// Core's wp_upload_dir() may create the year/month folder; let it do so before the snapshot.
 		wp_upload_dir();
 
+		$legacy = get_stylesheet_directory() . '/legacy.css';
+		$bytes  = file_get_contents( $legacy ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Fixture file.
+		$mtime  = filemtime( $legacy );
 		$before = $this->snapshot();
 		$state  = ( new ScanJob() )->run_all();
 		$after  = $this->snapshot();
 		$stub->uninstall();
+		clearstatcache();
+
+		$this->assertNotEmpty( ( new FontStore() )->copies(), 'The Scan copied legacy.css.' );
+		$this->assertSame( $bytes, file_get_contents( $legacy ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Fixture file.
+		$this->assertSame( $mtime, filemtime( $legacy ) );
 
 		$this->assertSame( 'done', $state['status'] );
 		$this->assertNotEmpty( ( new FontStore() )->all(), 'The Scan stored families, so it did write.' );

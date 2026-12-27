@@ -141,4 +141,70 @@ class CommandTest extends WP_UnitTestCase {
 		$this->assertCount( 1, ( new HostLog() )->rows() );
 		$this->assertNull( get_option( ScanJob::OPTION, null ) );
 	}
+
+	public function test_scan_prints_the_copied_line_and_a_skipped_file_does_not_change_the_exit_code() {
+		update_option( 'perffonts_fixture_legacy', 1 );
+		$names = array();
+		foreach ( array( 'Lora', 'Roboto+Mono', 'Inter:wght@400' ) as $key => $family ) {
+			$names[] = $this->css_file( 'perffonts-cli-' . $key . '.css', $family );
+		}
+
+		$command = $this->scan();
+		$this->remove_css_files();
+
+		$out = implode( "\n", $command->lines );
+		$this->assertNull( $command->halted );
+		$this->assertMatchesRegularExpression( '/^\S+: copied$/m', $out );
+		$this->assertMatchesRegularExpression( '/^\S+: not copied \(Only 3 stylesheet files are copied: not copied\)$/m', $out );
+	}
+
+	public function test_status_shows_current_then_changed_since_the_scan() {
+		update_option( 'perffonts_fixture_legacy', 1 );
+		$this->scan();
+		$legacy = array_key_first( ( new FontStore() )->copies() );
+		$path   = WP_CONTENT_DIR . '/' . $legacy;
+
+		$status = new CommandDouble();
+		$status->status();
+		$states = array_column( array_filter( $status->rows, static fn( array $r ): bool => isset( $r['file'] ) ), 'state', 'file' );
+		$this->assertSame( 'Current', $states[ $legacy ] );
+
+		$mtime = filemtime( $path );
+		touch( $path, $mtime + 100 ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		clearstatcache();
+		$status = new CommandDouble();
+		$status->status();
+		$states = array_column( array_filter( $status->rows, static fn( array $r ): bool => isset( $r['file'] ) ), 'state', 'file' );
+		touch( $path, $mtime ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		$this->assertSame( 'Changed since the Scan', $states[ $legacy ] );
+	}
+
+	/**
+	 * Files to remove after the test.
+	 *
+	 * @var string[]
+	 */
+	private $files = array();
+
+	/**
+	 * A stylesheet file in wp-content that @imports one Google family, registered and enqueued.
+	 *
+	 * @param string $name   File name.
+	 * @param string $family Google family query value.
+	 */
+	private function css_file( string $name, string $family ): string {
+		$path = WP_CONTENT_DIR . '/' . $name;
+		file_put_contents( $path, '@import url("https://fonts.googleapis.com/css2?family=' . $family . '");' ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		$this->files[] = $path;
+		wp_register_style( $name, content_url( '/' . $name ), array(), '1' );
+		wp_enqueue_style( $name );
+		return $name;
+	}
+
+	private function remove_css_files(): void {
+		foreach ( $this->files as $path ) {
+			wp_delete_file( $path );
+		}
+		$this->files = array();
+	}
 }
