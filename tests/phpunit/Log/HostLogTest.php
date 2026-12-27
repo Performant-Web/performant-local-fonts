@@ -156,6 +156,18 @@ class HostLogTest extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * The changed-since-the-Scan state is listed, open, and has its own fix and guide.
+	 */
+	public function test_changed_state_is_listed_open_and_explained() {
+		$this->assertContains( HostLog::STATE_CHANGED, HostLog::states() );
+		$this->assertSame( 'Changed since the Scan: Scan again', HostLog::STATE_CHANGED );
+		$this->log->record( 'fonts.googleapis.com', HostLog::STATE_CHANGED, 'legacy.css', 'https://example.com/' );
+		$this->assertCount( 1, $this->log->open_rows() );
+		$this->assertStringStartsWith( 'The file changed after the last Scan', $this->log->fix( HostLog::STATE_CHANGED ) );
+		$this->assertSame( HostLog::GUIDES_URL . sanitize_title( HostLog::STATE_CHANGED ), $this->log->learn_more( HostLog::STATE_CHANGED ) );
+	}
+
+	/**
 	 * Sets last_seen on a stored row, for ordering tests.
 	 *
 	 * @param string $key       Row key.

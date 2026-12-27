@@ -47,9 +47,17 @@ final class StyleSwap {
 	}
 
 	/**
-	 * Whether this request must be left as it is: admin, Ajax, REST, feeds and the Scan's own page loads.
+	 * Whether this request must be left as it is (see skip_request()).
 	 */
 	private function skip(): bool {
+		return self::skip_request();
+	}
+
+	/**
+	 * Whether this request must be left as it is: admin, Ajax, REST, feeds and the Scan's own page loads. Shared
+	 * with FileSwap.
+	 */
+	public static function skip_request(): bool {
 		return is_admin()
 			|| wp_doing_ajax()
 			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )

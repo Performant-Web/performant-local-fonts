@@ -22,6 +22,7 @@ final class HostLog {
 	const STATE_STYLESHEET      = 'Found in a stylesheet file: not replaced';
 	const STATE_WEB_FONT_LOADER = 'Web Font Loader: not replaced';
 	const STATE_OTHER           = 'Other font host: not handled';
+	const STATE_CHANGED         = 'Changed since the Scan: Scan again';
 
 	const GUIDES_URL = 'https://performantweb.com/guides/local-fonts-';
 
@@ -37,6 +38,7 @@ final class HostLog {
 			self::STATE_STYLESHEET,
 			self::STATE_WEB_FONT_LOADER,
 			self::STATE_OTHER,
+			self::STATE_CHANGED,
 		);
 	}
 
@@ -161,6 +163,7 @@ final class HostLog {
 			self::STATE_STYLESHEET      => "Turn off CSS combining for this file, or ask the theme's author.",
 			self::STATE_WEB_FONT_LOADER => 'Ask the theme or plugin author to load the font from a local file.',
 			self::STATE_OTHER           => 'Ask the theme or plugin author to load this font from a local file.',
+			self::STATE_CHANGED         => 'The file changed after the last Scan (often a theme or plugin update), so the original loads. Scan again to copy it.',
 		);
 		return $fixes[ $state ] ?? '';
 	}

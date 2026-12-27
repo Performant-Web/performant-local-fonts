@@ -132,13 +132,27 @@ final class FontStore {
 	 * Scan has no row, and that read would be a query.
 	 */
 	public function has_families(): bool {
-		$autoloaded = wp_load_alloptions();
-		$map        = ! empty( $autoloaded[ self::OPTION ] ) ? maybe_unserialize( $autoloaded[ self::OPTION ] ) : array();
-		if ( ! is_array( $map ) ) {
-			return false;
-		}
+		$map = $this->autoloaded_map();
 		unset( $map[ self::FILES ] );
 		return array() !== $map;
+	}
+
+	/**
+	 * Whether any stylesheet copy is stored. Reads the autoloaded options, as has_families() does.
+	 */
+	public function has_copies(): bool {
+		return array() !== ( $this->autoloaded_map()[ self::FILES ] ?? array() );
+	}
+
+	/**
+	 * The map from the autoloaded options: no query on a site that never ran a Scan.
+	 *
+	 * @return array<mixed>
+	 */
+	private function autoloaded_map(): array {
+		$autoloaded = wp_load_alloptions();
+		$map        = ! empty( $autoloaded[ self::OPTION ] ) ? maybe_unserialize( $autoloaded[ self::OPTION ] ) : array();
+		return is_array( $map ) ? $map : array();
 	}
 
 	/**
