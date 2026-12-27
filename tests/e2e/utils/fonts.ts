@@ -35,10 +35,11 @@ export function tearDownFixtureSite(): void {
 
 /** Stored family name => the hash of its folder, from perffonts_map. */
 export function familyHashes(): Record< string, string > {
-	const map = JSON.parse( wpCli( 'option get perffonts_map --format=json' ) ) as Record< string, { families: string[] } >;
+	const map = JSON.parse( wpCli( 'option get perffonts_map --format=json' ) ) as Record< string, { families?: string[] } >;
 	const hashes: Record< string, string > = {};
 	for ( const [ hash, entry ] of Object.entries( map ) ) {
-		for ( const family of entry.families ) {
+		// Stylesheet-file copies share the map and carry no families.
+		for ( const family of entry.families ?? [] ) {
 			hashes[ family ] = hash;
 		}
 	}

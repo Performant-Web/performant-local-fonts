@@ -106,6 +106,17 @@ add_action(
 	}
 );
 
+// SPEC F9: a local stylesheet file with a Google @import, enqueued only while a spec sets perffonts_fixture_legacy,
+// whatever the theme. It is the plugin's own fixture, so the file sits under wp-content and the Scan may copy it.
+add_action(
+	'wp_enqueue_scripts',
+	static function () {
+		if ( get_option( 'perffonts_fixture_legacy' ) ) {
+			wp_enqueue_style( 'fixture-legacy', plugins_url( 'tests/fixtures/themes/perffonts-fixture/legacy.css', WP_PLUGIN_DIR . '/performant-local-fonts/performant-local-fonts.php' ), array(), '1.0.0' );
+		}
+	}
+);
+
 add_action(
 	'wp_head',
 	static function () {
