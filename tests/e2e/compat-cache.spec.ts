@@ -118,7 +118,8 @@ test.describe( 'LiteSpeed Cache, CSS combine and minify', () => {
 
 		const response = await page.goto( '/', { waitUntil: 'load' } );
 		const html = await ( response as NonNullable< typeof response > ).text();
-		await page.waitForLoadState( 'networkidle' );
+		// The combined CSS response is what this test waits for; it is recorded once its body is read.
+		await expect.poll( () => combined.length ).toBeGreaterThan( 0 );
 
 		// SPEC §15.5: record where the tags ended up. Observed with LiteSpeed Cache 7.9.5: the Lora <link> and the
 		// inline @import are gone from the page and from the combined file, so the Scan finds only the enqueued

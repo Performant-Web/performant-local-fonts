@@ -57,7 +57,7 @@ The plugin stops the requests to Google that it catches. For those fonts, a visi
 
 * Web Font Loader (`webfont.js` with `WebFont.load`). The font list is in JavaScript, not in a URL, so the plugin logs it and does not replace it.
 * `@import` in a stylesheet file your theme or a plugin loads: the plugin serves a rewritten copy from its own folder, for up to 1 file of up to 1 MB (the Scan's copy limit). The original file is never edited. If the file changes after the Scan (often after an update), the original loads until you Scan again.
-* Google URLs inside a cache plugin's combined CSS file, or a file that no theme or plugin loads by name. The plugin does not edit files that are not its own. Fix: turn off CSS combining for that file, or ask the theme's author. LiteSpeed Cache's CSS combine, with "combine inline CSS" on, leaves a font loaded by a Google `<link>` or an inline `@import` out of the page, so the Scan does not see it and that font is not loaded while combining is on. No Google request is made either way (tested with LiteSpeed Cache 7.9.5).
+* Google URLs inside a cache plugin's combined CSS file, or a file that no theme or plugin loads by name. The plugin does not edit files that are not its own. Fix: turn off CSS combining for that file, or ask the theme's author. On our test site (LiteSpeed Cache 7.9.5, CSS combine with "combine inline CSS" on), a font loaded by a Google `<link>` or an inline `@import` was left out of the combined page, so the Scan did not see it and that font was not loaded. No Google request was made either way.
 * Adobe Fonts, Bunny Fonts and Font Awesome's CDN. The plugin logs these hosts and does not fetch them.
 * Fonts loaded only in wp-admin or the block editor. The plugin is about what visitors see.
 
