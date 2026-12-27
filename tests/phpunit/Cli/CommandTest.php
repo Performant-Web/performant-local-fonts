@@ -53,6 +53,12 @@ class CommandTest extends WP_UnitTestCase {
 			wp_delete_file( Lifecycle::folder() . '/index.php' );
 			rmdir( Lifecycle::folder() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Test cleanup.
 		}
+		foreach ( $this->handles as $handle ) {
+			wp_dequeue_style( $handle );
+			wp_deregister_style( $handle );
+		}
+		$this->handles = array();
+
 		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As above.
 		parent::tear_down();
 	}
@@ -195,11 +201,19 @@ class CommandTest extends WP_UnitTestCase {
 	private function css_file( string $name, string $family ): string {
 		$path = WP_CONTENT_DIR . '/' . $name;
 		file_put_contents( $path, '@import url("https://fonts.googleapis.com/css2?family=' . $family . '");' ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
-		$this->files[] = $path;
+		$this->files[]   = $path;
+		$this->handles[] = $name;
 		wp_register_style( $name, content_url( '/' . $name ), array(), '1' );
 		wp_enqueue_style( $name );
 		return $name;
 	}
+
+	/**
+	 * Style handles this test registered, deregistered in tear_down().
+	 *
+	 * @var string[]
+	 */
+	private $handles = array();
 
 	private function remove_css_files(): void {
 		foreach ( $this->files as $path ) {
