@@ -78,6 +78,9 @@ test.describe( 'No Google font requests', () => {
 				installed = addPinnedTheme( theme.slug );
 				testsCli( 'wp local-fonts clear --yes' );
 				const out = wpCli( 'local-fonts scan' );
+				// Matches a result line from Cli\Command::line_for() (src/Cli/Command.php), shaped
+				// "<families> [<type:where>] stored". Failed lines end "failed: <cause>" and copied-file lines end
+				// "copied", so this passes only when at least one family is stored.
 				if ( ! / stored$/m.test( out ) ) {
 					throw new Error( `theme ${ theme.slug } loads no Google font: replace it in themes.json (${ out.trim() })` );
 				}
