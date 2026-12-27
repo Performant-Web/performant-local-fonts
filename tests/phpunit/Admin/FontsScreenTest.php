@@ -52,6 +52,12 @@ class FontsScreenTest extends WP_UnitTestCase {
 		if ( file_exists( WP_CONTENT_DIR . '/' . self::COPY ) ) {
 			unlink( WP_CONTENT_DIR . '/' . self::COPY ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test cleanup.
 		}
+		for ( $i = 0; $i < 3; $i++ ) {
+			$budget = WP_CONTENT_DIR . '/' . self::BUDGET_COPY . $i . '.css';
+			if ( file_exists( $budget ) ) {
+				unlink( $budget ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test cleanup.
+			}
+		}
 		parent::tear_down();
 	}
 
@@ -222,9 +228,11 @@ class FontsScreenTest extends WP_UnitTestCase {
 		$screen->render();
 	}
 
-	public function test_renders_in_ten_queries_with_ten_families_and_500_log_rows(): void {
-		$store = new FontStore();
-		$map   = array();
+	/**
+	 * The large fixture: ten stored families, 500 host log rows and a Scan.
+	 */
+	private function large_fixture(): void {
+		$map = array();
 		for ( $i = 0; $i < 10; $i++ ) {
 			$map[ md5( (string) $i ) ] = array(
 				'kind'     => 'css',
@@ -249,13 +257,52 @@ class FontsScreenTest extends WP_UnitTestCase {
 		update_option( HostLog::OPTION, $rows, false );
 		$this->scan();
 		wp_load_alloptions();
+	}
 
+	/**
+	 * Counts the queries of one render of the screen.
+	 *
+	 * @return array{0:int,1:string} The query count and the HTML.
+	 */
+	private function render_and_count_queries(): array {
 		global $wpdb;
 		$before = $wpdb->num_queries;
 		$html   = $this->html();
-		$this->assertLessThanOrEqual( 10, $wpdb->num_queries - $before );
+		return array( $wpdb->num_queries - $before, $html );
+	}
+
+	public function test_renders_in_ten_queries_with_ten_families_and_500_log_rows(): void {
+		$this->large_fixture();
+		list( $queries, $html ) = $this->render_and_count_queries();
+		$this->assertLessThanOrEqual( 10, $queries );
 		$this->assertStringContainsString( 'h499.example', $html );
-		$this->assertNotNull( $store );
+	}
+
+	public function test_renders_in_ten_queries_with_three_stylesheet_copies(): void {
+		$this->large_fixture();
+		$this->three_stored_copies();
+		$this->scan(
+			array(
+				'results' => array(
+					self::HASH                 => array(
+						'state'    => 'stored',
+						'families' => array( 'Inter' ),
+						'cause'    => '',
+					),
+					'file:themes/big/huge.css' => array(
+						'state'    => 'skipped',
+						'families' => array(),
+						'cause'    => 'Larger than 1 MB: not copied',
+					),
+				),
+			)
+		);
+		list( $queries, $html ) = $this->render_and_count_queries();
+		$this->assertLessThanOrEqual( 10, $queries );
+		// The section must really have rendered, or the count proves nothing about it.
+		$this->assertStringContainsString( 'Stylesheet files', $html );
+		$this->assertStringContainsString( self::BUDGET_COPY . '2.css', $html );
+		$this->assertStringContainsString( 'Larger than 1 MB: not copied', $html );
 	}
 
 	/**
@@ -310,6 +357,26 @@ class FontsScreenTest extends WP_UnitTestCase {
 	}
 
 	const COPY = 'perffonts-screen-legacy.css';
+
+	const BUDGET_COPY = 'perffonts-screen-budget-';
+
+	/**
+	 * Three stored copies of local stylesheets; the last one's source is touched newer, so it is changed since the Scan.
+	 */
+	private function three_stored_copies(): void {
+		$store = new FontStore();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$relative = self::BUDGET_COPY . $i . '.css';
+			$path     = WP_CONTENT_DIR . '/' . $relative;
+			file_put_contents( $path, ".a$i { font-family: Inter, sans-serif; }" ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+			touch( $path, time() - 100 ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+			clearstatcache();
+			$stat = stat( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+			$this->assertTrue( $store->put_copy( $relative, ".a$i{}", $stat['size'], $stat['mtime'], array() ) );
+		}
+		touch( WP_CONTENT_DIR . '/' . self::BUDGET_COPY . '2.css', time() + 50 ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		clearstatcache();
+	}
 
 	/**
 	 * A stored copy of a local stylesheet, as a Scan makes one.
