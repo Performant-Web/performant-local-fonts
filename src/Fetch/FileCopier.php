@@ -16,7 +16,7 @@ use WP_Error;
 /**
  * Reads the original file and never writes to it (SPEC §6 rule 4). The copy points at the stored families.
  */
-final class FileCopier {
+class FileCopier {
 
 	const MAX_BYTES  = 1048576;
 	const MAX_COPIES = 1;
@@ -28,6 +28,16 @@ final class FileCopier {
 	 * @return array{relative: string, path: string, size: int, mtime: int, imports: string[]}|WP_Error
 	 */
 	public static function check( string $src ) {
+		return ( new self() )->inspect( $src );
+	}
+
+	/**
+	 * The instance form of check(), so a test can replace how the file is read. Callers use check().
+	 *
+	 * @param string $src The style's src.
+	 * @return array{relative: string, path: string, size: int, mtime: int, imports: string[]}|WP_Error
+	 */
+	public function inspect( string $src ) {
 		$relative = StaticSources::content_css_path( $src );
 		$file     = null === $relative ? false : realpath( WP_CONTENT_DIR . '/' . $relative );
 		$content  = realpath( WP_CONTENT_DIR );
@@ -50,7 +60,7 @@ final class FileCopier {
 		if ( $size > self::MAX_BYTES ) {
 			return new WP_Error( 'perffonts_copy_too_large', 'Larger than 1 MB: not copied' );
 		}
-		$css = file_get_contents( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local file, read only.
+		$css = $this->read_source( $file );
 		if ( false === $css ) {
 			return new WP_Error( 'perffonts_copy_unreadable', "Can't read the file: not copied" );
 		}
@@ -67,6 +77,16 @@ final class FileCopier {
 			'mtime'    => $mtime,
 			'imports'  => array_values( array_unique( $imports ) ),
 		);
+	}
+
+	/**
+	 * Reads the original file's text. Separate so a test can make a file unreadable without chmod (root reads anything).
+	 *
+	 * @param string $path The file's real path.
+	 * @return string|false
+	 */
+	protected function read_source( string $path ) {
+		return file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local file, read only.
 	}
 
 	/**
