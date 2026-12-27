@@ -426,24 +426,22 @@ class ScanJobTest extends WP_UnitTestCase {
 		$this->assertSame( 'failed', $state['results'][ 'file:' . $state['copies'][0]['relative'] ]['state'] );
 	}
 
-	public function test_the_fourth_file_is_not_copied_and_its_row_says_why() {
+	public function test_the_file_past_the_cap_is_not_copied_and_its_row_says_why() {
 		$this->page = '<html></html>';
 		$names      = array(
 			$this->css_file( 'perffonts-t1.css', 'Lora' ),
 			$this->css_file( 'perffonts-t2.css', 'Poppins:wght@400' ),
-			$this->css_file( 'perffonts-t3.css', 'Roboto+Mono' ),
-			$this->css_file( 'perffonts-t4.css', 'Inter:wght@400' ),
 		);
 
 		$state = ( new ScanJob() )->run_all();
 		$this->remove_css_files();
 
 		$this->assertSame( 'done', $state['status'] );
-		$this->assertCount( 3, ( new FontStore() )->copies() );
-		$this->assertSame( 'skipped', $state['results'][ 'file:' . $names[3] ]['state'] );
+		$this->assertCount( 1, ( new FontStore() )->copies() );
+		$this->assertSame( 'skipped', $state['results'][ 'file:' . $names[1] ]['state'] );
 		$rows = $this->rows_with_state( HostLog::STATE_STYLESHEET );
 		$this->assertCount( 1, $rows );
-		$this->assertStringEndsWith( '(Only 3 stylesheet files are copied: not copied)', $rows[0]['source'] );
+		$this->assertStringEndsWith( '(Only 1 stylesheet file is copied: not copied)', $rows[0]['source'] );
 	}
 
 	public function test_a_registered_style_nothing_enqueues_is_logged_not_copied() {

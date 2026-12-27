@@ -7,6 +7,8 @@
 
 namespace Performant\LocalFonts\Tests;
 
+use Performant\LocalFonts\Detect\GoogleUrl;
+use Performant\LocalFonts\Fetch\FileCopier;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Scan\ScanJob;
 use Performant\LocalFonts\Serve\Preload;
@@ -14,7 +16,7 @@ use Performant\LocalFonts\Store\FontStore;
 use WP_UnitTestCase;
 
 /**
- * Checks the autoload column of each option, with 10 families stored.
+ * Checks the autoload column of each option, with 10 families and the cap's copied files stored.
  */
 class AutoloadFlagsTest extends WP_UnitTestCase {
 
@@ -62,6 +64,16 @@ class AutoloadFlagsTest extends WP_UnitTestCase {
 			$this->store->put_family( $url, $css, $files, array( $family ) );
 		}
 
+		// The most copied stylesheet files the cap allows, each with one Google @import (SPEC F9, §10 v0.2): their records sit in the map.
+		$copies = array(
+			'themes/perffonts-fixture/assets/css/theme-typography.css' => self::FAMILIES[0][0],
+			'themes/perffonts-fixture/assets/css/layout-header.css'    => self::FAMILIES[1][0],
+			'plugins/page-builder/assets/css/frontend-styles.css'      => self::FAMILIES[2][0],
+		);
+		foreach ( array_slice( $copies, 0, FileCopier::MAX_COPIES, true ) as $relative => $import ) {
+			$this->assertTrue( $this->store->put_copy( $relative, '/* copy */ .legacy { font-family: Inter, sans-serif; }', 12000, 1700000000, array( GoogleUrl::hash( $import ) ) ) );
+		}
+
 		// Two preloads, the most the owner can choose (SPEC F5).
 		$preload = new Preload( $this->store );
 		$preload->save( array_slice( array_column( $preload->options(), 'id' ), 0, 2 ) );
@@ -94,7 +106,7 @@ class AutoloadFlagsTest extends WP_UnitTestCase {
 	public function test_map_and_settings_fit_the_autoload_budget() {
 		$bytes = $this->store->autoload_bytes();
 
-		$this->assertLessThanOrEqual( FontStore::AUTOLOAD_BUDGET, $bytes, "Autoloaded map and settings take $bytes bytes with 10 families; the budget is " . FontStore::AUTOLOAD_BUDGET . '.' );
+		$this->assertLessThanOrEqual( FontStore::AUTOLOAD_BUDGET, $bytes, "Autoloaded map and settings take $bytes bytes with 10 families and " . FileCopier::MAX_COPIES . ' copies; the budget is ' . FontStore::AUTOLOAD_BUDGET . '.' );
 	}
 
 	/**

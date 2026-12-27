@@ -19,7 +19,7 @@ use WP_Error;
 final class FileCopier {
 
 	const MAX_BYTES  = 1048576;
-	const MAX_COPIES = 3;
+	const MAX_COPIES = 1;
 
 	/**
 	 * Checks a style's file: under wp-content, readable, small enough. Lists its Google @imports.
@@ -88,7 +88,7 @@ final class FileCopier {
 			$local[ GoogleUrl::hash( (string) $url ) ] = (string) $entry['ver'];
 		}
 		if ( ! isset( $store->copies()[ $relative ] ) && count( $store->copies() ) >= self::MAX_COPIES ) {
-			return new WP_Error( 'perffonts_copy_limit', 'Only 3 stylesheet files are copied: not copied' );
+			return new WP_Error( 'perffonts_copy_limit', 'Only 1 stylesheet file is copied: not copied' );
 		}
 
 		$path  = (string) $checked['path'];
