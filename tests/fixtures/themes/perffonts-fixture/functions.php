@@ -20,3 +20,13 @@ add_action(
 		echo '<style>@import url(https://fonts.googleapis.com/css2?family=Roboto+Mono);</style>' . "\n";
 	}
 );
+
+// v0.2 (SPEC F9): a local stylesheet file with a Google @import, enqueued only when a test asks for it.
+add_action(
+	'wp_enqueue_scripts',
+	static function () {
+		if ( get_option( 'perffonts_fixture_legacy' ) ) {
+			wp_enqueue_style( 'fixture-legacy', get_stylesheet_directory_uri() . '/legacy.css', array(), '1.0.0' );
+		}
+	}
+);

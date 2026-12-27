@@ -21,6 +21,11 @@ final class FontStore {
 	const OPTION = 'perffonts_map';
 
 	/**
+	 * The map key and folder name for rewritten stylesheet copies (v0.2, SPEC F9).
+	 */
+	const FILES = 'files';
+
+	/**
 	 * The most the autoloaded map and settings may take, in bytes (SPEC §10), with 10 families stored.
 	 */
 	const AUTOLOAD_BUDGET = 3072;
@@ -128,7 +133,12 @@ final class FontStore {
 	 */
 	public function has_families(): bool {
 		$autoloaded = wp_load_alloptions();
-		return ! empty( $autoloaded[ self::OPTION ] ) && (bool) maybe_unserialize( $autoloaded[ self::OPTION ] );
+		$map        = ! empty( $autoloaded[ self::OPTION ] ) ? maybe_unserialize( $autoloaded[ self::OPTION ] ) : array();
+		if ( ! is_array( $map ) ) {
+			return false;
+		}
+		unset( $map[ self::FILES ] );
+		return array() !== $map;
 	}
 
 	/**
@@ -172,14 +182,96 @@ final class FontStore {
 	}
 
 	/**
-	 * The whole map, ordered by hash.
+	 * Every family and lone file entry, ordered by hash. Stylesheet copies are not included (see copies()).
 	 *
 	 * @return array<string,array<string,mixed>>
 	 */
 	public function all(): array {
 		$map = $this->map();
+		unset( $map[ self::FILES ] );
 		ksort( $map );
 		return $map;
+	}
+
+	/**
+	 * Stores a rewritten copy of a local stylesheet file, all or nothing (SPEC F9).
+	 *
+	 * @param string   $relative      Path of the original from wp-content.
+	 * @param string   $css           The rewritten text.
+	 * @param int      $size          Bytes of the original, read before its content.
+	 * @param int      $mtime         Modified time of the original, read before its content.
+	 * @param string[] $import_hashes GoogleUrl::hash() of every Google @import it replaced.
+	 */
+	public function put_copy( string $relative, string $css, int $size, int $mtime, array $import_hashes ): bool {
+		$name = sanitize_file_name( basename( $relative ) );
+		if ( ! str_ends_with( $name, '.css' ) || ! $this->writable() ) {
+			return false;
+		}
+		$dir  = Lifecycle::folder() . '/' . self::FILES;
+		$hash = md5( $relative );
+		$tmp  = $dir . '/' . $hash . '.tmp-' . wp_generate_password( 8, false );
+		$fs   = $this->filesystem();
+
+		$written = wp_mkdir_p( $tmp )
+			&& ( file_exists( $dir . '/index.php' ) || $fs->put_contents( $dir . '/index.php', self::SILENCE ) )
+			&& $fs->put_contents( $tmp . '/' . $name, $css )
+			&& $fs->put_contents( $tmp . '/index.php', self::SILENCE );
+		if ( ! $written || ! $this->swap( $tmp, $dir . '/' . $hash ) ) {
+			$fs->delete( $tmp, true );
+			if ( ! $this->copies() ) {
+				$fs->delete( $dir, true );
+			}
+			return false;
+		}
+
+		$map                             = $this->map();
+		$map[ self::FILES ][ $relative ] = array(
+			'path'    => self::FILES . '/' . $hash . '/' . $name,
+			'ver'     => substr( md5( $css ), 0, 8 ),
+			'size'    => $size,
+			'mtime'   => $mtime,
+			'imports' => array_values( $import_hashes ),
+		);
+		update_option( self::OPTION, $map, true );
+		return true;
+	}
+
+	/**
+	 * The stored stylesheet copies, keyed by the original's path from wp-content.
+	 *
+	 * @return array<string,array<string,mixed>>
+	 */
+	public function copies(): array {
+		return $this->map()[ self::FILES ] ?? array();
+	}
+
+	/**
+	 * The local URL of a stylesheet copy (with ?ver=), built from the current uploads URL, else null.
+	 *
+	 * @param string $relative Path of the original from wp-content.
+	 */
+	public function copy_url( string $relative ): ?string {
+		$entry = $this->copies()[ $relative ] ?? null;
+		if ( null === $entry ) {
+			return null;
+		}
+		$uploads = wp_upload_dir();
+		return $uploads['baseurl'] . '/' . Lifecycle::FOLDER_NAME . '/' . $entry['path'] . '?ver=' . $entry['ver'];
+	}
+
+	/**
+	 * Removes one stylesheet copy and its record.
+	 *
+	 * @param string $relative Path of the original from wp-content.
+	 */
+	public function delete_copy( string $relative ): void {
+		$this->filesystem()->delete( Lifecycle::folder() . '/' . self::FILES . '/' . md5( $relative ), true );
+		$map = $this->map();
+		unset( $map[ self::FILES ][ $relative ] );
+		if ( array() === ( $map[ self::FILES ] ?? null ) ) {
+			unset( $map[ self::FILES ] );
+		}
+		update_option( self::OPTION, $map, true );
 	}
 
 	/**
