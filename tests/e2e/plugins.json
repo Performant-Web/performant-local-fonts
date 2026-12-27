@@ -1,0 +1,5 @@
+[
+	{ "slug": "wp-super-cache", "version": "3.1.7" },
+	{ "slug": "litespeed-cache", "version": "7.9.5" },
+	{ "slug": "elementor", "version": "4.4.4" }
+]

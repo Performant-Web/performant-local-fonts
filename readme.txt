@@ -55,7 +55,7 @@ The plugin stops the requests to Google that it catches. For those fonts, a visi
 = Which fonts are not replaced? =
 
 * Web Font Loader (`webfont.js` with `WebFont.load`). The font list is in JavaScript, not in a URL, so the plugin logs it and does not replace it.
-* `@import` in a local stylesheet file, and Google URLs inside a cache plugin's combined CSS file. The plugin does not edit files that are not its own. Fix: turn off CSS combining for that file, or ask the theme's author.
+* `@import` in a local stylesheet file, and Google URLs inside a cache plugin's combined CSS file. The plugin does not edit files that are not its own. Fix: turn off CSS combining for that file, or ask the theme's author. LiteSpeed Cache's CSS combine, with "combine inline CSS" on, leaves a font loaded by a Google `<link>` or an inline `@import` out of the page, so the Scan does not see it and that font is not loaded while combining is on. No Google request is made either way (tested with LiteSpeed Cache 7.9.5).
 * Adobe Fonts, Bunny Fonts and Font Awesome's CDN. The plugin logs these hosts and does not fetch them.
 * Fonts loaded only in wp-admin or the block editor. The plugin is about what visitors see.
 
@@ -106,4 +106,5 @@ Go to Settings → Local Fonts, press Copy diagnostics, and paste the block into
 * Copy diagnostics: a plain-text support block on the screen and in Site Health → Info. Nothing is sent anywhere.
 * "Keep fonts and settings when the plugin is deleted" on Settings → Local Fonts. Unticked by default; deleting the plugin removes its fonts and settings unless it is ticked.
 * Readme: what the plugin does, what it does not catch, and the external service it uses.
+* Tested alongside WP Super Cache 3.1.7, LiteSpeed Cache 7.9.5 (CSS combine and minify) and Elementor 4.4.4: no Google font request on the tested pages.
 * Once a Scan has stored a font, enqueued Google font stylesheets, preconnect hints and theme.json font faces are swapped for the local copies at render time.

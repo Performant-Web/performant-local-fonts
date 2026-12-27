@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { testsCli, wpCli } from './debug-log';
 
@@ -10,13 +12,18 @@ export const FONT_FOLDER = '/wp-content/uploads/performant-local-fonts/';
 
 /** Activate the fixture theme, answer Google from tests/fixtures/google, and run a Scan. */
 export function setUpFixtureSite(): void {
-	testsCli(
-		`mkdir -p wp-content/mu-plugins && cp -r ${ PLUGIN }/tests/fixtures/themes/${ THEME } wp-content/themes/ && cp ${ PLUGIN }/tests/e2e/fixtures/google-stub.php wp-content/mu-plugins/perffonts-google-stub.php && wp option delete perffonts_scan; wp theme activate ${ THEME }`
-	);
+	setUpFixtureTheme();
 	const out = wpCli( 'local-fonts scan' );
 	if ( ! /Inter/.test( out ) || ! /Lora/.test( out ) || ! /Roboto Mono/.test( out ) ) {
 		throw new Error( 'The Scan did not store the three fixture families: ' + out );
 	}
+}
+
+/** The fixture theme and the Google stand-in, with no Scan stored (setUpFixtureSite() then scans). */
+export function setUpFixtureTheme(): void {
+	testsCli(
+		`mkdir -p wp-content/mu-plugins && cp -r ${ PLUGIN }/tests/fixtures/themes/${ THEME } wp-content/themes/ && cp ${ PLUGIN }/tests/e2e/fixtures/google-stub.php wp-content/mu-plugins/perffonts-google-stub.php && wp option delete perffonts_scan; wp theme activate ${ THEME }`
+	);
 }
 
 /** Undo setUpFixtureSite(): clear the fonts, remove the stand-in and the copied theme, back to a default theme. */
@@ -51,6 +58,38 @@ export async function recordRequests( page: Page, siteHost: string ): Promise< s
 	} );
 	return urls;
 }
+
+const PINNED: { slug: string; version: string }[] = JSON.parse(
+	readFileSync( path.join( __dirname, '..', 'plugins.json' ), 'utf8' )
+);
+
+/**
+ * Install (unless already there at the pinned version) and activate a plugin from tests/e2e/plugins.json.
+ * Returns whether this call installed it, so removePinnedPlugin() deletes only what a spec added.
+ */
+export function addPinnedPlugin( slug: string ): boolean {
+	const pin = PINNED.find( ( plugin ) => plugin.slug === slug );
+	if ( ! pin ) {
+		throw new Error( `${ slug } is not in tests/e2e/plugins.json` );
+	}
+	const installed = wpCli( `plugin get ${ slug } --field=version 2>/dev/null` ).trim() === pin.version;
+	if ( ! installed ) {
+		testsCli( `wp plugin install ${ slug } --version=${ pin.version } --force` );
+	}
+	testsCli( `wp plugin activate ${ slug }` );
+	return ! installed;
+}
+
+/** Deactivate a plugin addPinnedPlugin() added, and delete it when that call installed it. */
+export function removePinnedPlugin( slug: string, installedHere: boolean ): void {
+	wpCli( `plugin deactivate ${ slug }` );
+	if ( installedHere ) {
+		wpCli( `plugin delete ${ slug }` );
+	}
+}
+
+/** The visitor's view: a browser context with no login cookie, so page caches and optimisers act. */
+export const LOGGED_OUT = { cookies: [], origins: [] };
 
 export function isGoogleFontUrl( url: string ): boolean {
 	return GOOGLE_HOSTS.includes( new URL( url ).hostname );
