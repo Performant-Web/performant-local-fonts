@@ -126,7 +126,7 @@ class FileCopierTest extends \WP_UnitTestCase {
 	}
 
 	public function test_outside_wp_content() {
-		$outside = dirname( ABSPATH ) . '/perffonts-outside.css';
+		$outside = rtrim( get_temp_dir(), '/' ) . '/perffonts-outside.css';
 		file_put_contents( $outside, 'a{}' );
 		$this->made[] = $outside;
 		$link         = WP_CONTENT_DIR . '/perffonts-test-link.css';
@@ -146,12 +146,13 @@ class FileCopierTest extends \WP_UnitTestCase {
 	}
 
 	public function test_unreadable_file() {
-		if ( function_exists( 'posix_geteuid' ) && 0 === posix_geteuid() ) {
-			$this->markTestSkipped( 'Running as root: chmod 000 does not block reads.' );
-		}
-		$src = $this->make( 'perffonts-test-locked.css', 'a{}' );
-		chmod( WP_CONTENT_DIR . '/perffonts-test-locked.css', 0000 );
-		$result = FileCopier::check( $src );
+		$src    = $this->make( 'perffonts-test-locked.css', 'a{}' );
+		$copier = new class() extends FileCopier {
+			protected function read_source( string $path ) {
+				return false;
+			}
+		};
+		$result = $copier->inspect( $src );
 		$this->assertWPError( $result );
 		$this->assertSame( 'perffonts_copy_unreadable', $result->get_error_code() );
 		$this->assertSame( "Can't read the file: not copied", $result->get_error_message() );
