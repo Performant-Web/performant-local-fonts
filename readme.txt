@@ -19,6 +19,7 @@ Performant Local Fonts hosts Google Fonts on your own site, so your visitors' br
 
 * Looks for Google font URLs in the styles WordPress enqueues, in `theme.json`, in inline `<style>` blocks and in the HTML of up to 10 of your pages.
 * Downloads each Google font stylesheet once, then every font file it names. Only `woff2` files are stored.
+* Stylesheet files your theme or a plugin loads that have a Google `@import` are handled by serving a copy the plugin makes from its own folder; the original file is never edited.
 * Logs anything it cannot replace, with the file or page it came from.
 
 **What it catches**
@@ -55,13 +56,29 @@ The plugin stops the requests to Google that it catches. For those fonts, a visi
 = Which fonts are not replaced? =
 
 * Web Font Loader (`webfont.js` with `WebFont.load`). The font list is in JavaScript, not in a URL, so the plugin logs it and does not replace it.
-* `@import` in a local stylesheet file, and Google URLs inside a cache plugin's combined CSS file. The plugin does not edit files that are not its own. Fix: turn off CSS combining for that file, or ask the theme's author. LiteSpeed Cache's CSS combine, with "combine inline CSS" on, leaves a font loaded by a Google `<link>` or an inline `@import` out of the page, so the Scan does not see it and that font is not loaded while combining is on. No Google request is made either way (tested with LiteSpeed Cache 7.9.5).
+* `@import` in a stylesheet file your theme or a plugin loads: the plugin serves a rewritten copy from its own folder, for up to 1 file of up to 1 MB (the Scan's copy limit). The original file is never edited. If the file changes after the Scan (often after an update), the original loads until you Scan again.
+* Google URLs inside a cache plugin's combined CSS file, or a file that no theme or plugin loads by name. The plugin does not edit files that are not its own. Fix: turn off CSS combining for that file, or ask the theme's author. LiteSpeed Cache's CSS combine, with "combine inline CSS" on, leaves a font loaded by a Google `<link>` or an inline `@import` out of the page, so the Scan does not see it and that font is not loaded while combining is on. No Google request is made either way (tested with LiteSpeed Cache 7.9.5).
 * Adobe Fonts, Bunny Fonts and Font Awesome's CDN. The plugin logs these hosts and does not fetch them.
 * Fonts loaded only in wp-admin or the block editor. The plugin is about what visitors see.
 
 = Why does an old browser show a different font? =
 
 The plugin stores only `woff2` files. Older browsers that do not support `woff2` fall back to the next font in your theme's font stack.
+
+= Changed since the Scan: Scan again =
+
+The file with the Google `@import` changed after the Scan, often after an update, so the plugin does not serve its copy and the original file loads. Fix: press Scan again, then clear the page cache.
+
+= Not copied: what the message means =
+
+The plugin did not make a copy of a stylesheet file. The font log shows one of these messages, with its fix:
+
+* "Larger than 1 MB: not copied". Fix: the file is too large to copy; ask the theme's author or plugin's author for a smaller file.
+* "Only 1 stylesheet file is copied: not copied". Fix: only one stylesheet file is copied; the others keep their original Google `@import`.
+* "Outside wp-content: not copied". Fix: the plugin copies only files inside `wp-content`.
+* "Can't read the file: not copied". Fix: give the web server read access to the file, then press Scan again.
+* "Can't write the copy: not copied". Fix: give the web server write access to `wp-content/uploads/performant-local-fonts`, then press Scan again.
+* "A font in this file could not be fetched: not copied". Fix: press Scan again; if it repeats, check the font host log for the font's host.
 
 = I use a page cache. =
 
