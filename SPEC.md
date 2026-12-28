@@ -7,7 +7,7 @@
 | Slug | `performant-local-fonts` (free on WordPress.org: yes, checked 2026-12-25 by the research; recheck before submission) |
 | Status | approved 2026-12-25 |
 | Category | site-health-performance |
-| Last updated | 2026-12-25 |
+| Last updated | 2026-12-28 (v0.3: Web Font Loader, #135) |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-local-fonts.md` (figures of 2026-12-25) |
 | Prefix | `perffonts_` (options, hooks); namespace `Performant\LocalFonts`; REST `performant-local-fonts/v1`; CLI `wp local-fonts` |
@@ -62,7 +62,7 @@ Review titles read on 2026-12-25 from the 1–2★ review lists linked in §16.
 | Preload of font files (paid in Fonts Plugin) | v0.1, free, up to two files | F5 |
 | Remove Google fonts without hosting them (Disable Google Fonts' whole job) | v0.1, as the fallback for a font that could not be fetched | F4, §6 rule 1 |
 | Google `@import` inside a local stylesheet file the theme or a plugin enqueues (paid there; the "later" of the v0.1 row above) | **v0.2**: a rewritten copy under our folder is served in place of the file; the file itself is never edited | F9, §6 rule 4 |
-| Web Font Loader (paid there) | **v0.2: still not replaced**; stays found and logged (see §7 v0.2, Decisions for Mike) | F6 |
+| Web Font Loader (paid there) | **v0.3, free**: its Google families are downloaded in the Scan and the page loads a local copy of the loader that asks for the local files; no request to Google. A call the Scan can't read stays found and logged (factory DECISIONS row 136; reverses the v0.2 "not replaced") | F10, §7 v0.3 |
 
 ## 5. Search keywords
 
@@ -76,7 +76,7 @@ How these were chosen: the research's seed searches (`host google fonts locally 
 
 ## 6. Must never
 
-1. **Let a visitor's browser request a Google font host** (`fonts.googleapis.com`, `fonts.gstatic.com`) on a page, once a Scan has stored at least one family, for anything §7 says is caught: no stylesheet, `@import`, `@font-face` source, preconnect or dns-prefetch. A font the plugin has not stored is removed from the page and logged (F4), not loaded from Google. A Playwright test records every browser request on the fixture pages and fails on any to those hosts.
+1. **Let a visitor's browser request a Google font host** (`fonts.googleapis.com`, `fonts.gstatic.com`) on a page, once a Scan has stored at least one family, for anything §7 says is caught: no stylesheet, `@import`, `@font-face` source, preconnect or dns-prefetch. From v0.3, on a page whose Web Font Loader the plugin serves locally (F10), no request to `ajax.googleapis.com` for the loader either. A font the plugin has not stored is removed from the page and logged (F4), not loaded from Google. A Playwright test records every browser request on the fixture pages and fails on any to those hosts.
 2. **Make a request to Google during a visitor's page load,** from the browser or the server. Fetching happens only in a Scan or a re-fetch the owner starts (F1, F7). A test counts outbound requests (`pre_http_request`) on front-end pages: zero.
 3. **Change the front end before a Scan has stored at least one family, or serve half a family.** Activation alone changes no page. A family whose files did not all download keeps none of them: its Google URL is removed (rule 1), the text falls back to the theme's next font, and the screen shows the family in red with the cause and a Re-fetch button.
 4. **Edit another plugin's or theme's files** (STANDARDS N9). Stylesheets are swapped at render time by URL; nothing on disk outside `uploads/performant-local-fonts/` is written.
@@ -98,7 +98,7 @@ How these were chosen: the research's seed searches (`host google fonts locally 
 | **Copy diagnostics** (CORE C8) | yes |
 
 **Not doing (v1), and why:**
-- **Web Font Loader** (`webfont.js` with `WebFont.load`): the family list is in JavaScript, not a URL; found and logged, replaced later if support requests ask.
+- **Web Font Loader** (`webfont.js` with `WebFont.load`): the family list is in JavaScript, not a URL; found and logged in v0.1. Served locally from v0.3 (F10).
 - **`@import` inside a local stylesheet file** and Google URLs inside a cache plugin's combined CSS file: the file is not ours to edit (§6 rule 4); found and logged by file name, with the fix "turn off CSS combining for this file, or ask the theme's author". Later: serve a rewritten copy.
 - **Other font hosts** (Adobe Fonts, Bunny Fonts, Font Awesome's CDN): logged as hosts seen (F6), not fetched.
 - **A font picker or uploads**: a different job, done by other plugins and WordPress's Font Library.
@@ -114,8 +114,22 @@ Written from every line above that says *later*. Nothing in v0.1 above changes; 
 | **Stylesheet-file copy**: when the Scan finds a Google `@import` inside a local CSS file that WordPress enqueues by handle (a theme's or plugin's own file under `wp-content`), store a rewritten copy under `uploads/performant-local-fonts/` and serve it in place of the file by swapping the URL at render time. The original file is read, never written (§6 rule 4). Up to 1 file, each ≤ 1 MB (§15.7) | **v0.2** (F9) |
 
 **Still not done in v0.2:**
-- **Web Font Loader** replacement, and CSS files that no handle enqueues (a cache plugin's combined file): both need a decision from the owner of the product (see the pull request's "Decisions for Mike"). They stay found and logged (F6).
+- **Web Font Loader** replacement, and CSS files that no handle enqueues (a cache plugin's combined file): both need a decision from the owner of the product (see the pull request's "Decisions for Mike"). They stay found and logged (F6). *Web Font Loader decided on 2026-12-28 (#135): v0.3 below.*
 - A copy is served only while its source file is unchanged since the Scan. When the file changed, the original loads and the screen says "Changed since the Scan: Scan again". Until the next Scan, that file's Google `@import` is not replaced, so §6 rule 1's promise holds for stylesheet files only while the copy is current. The readme and screen say so (§6 rule 6).
+
+### v0.3
+
+Reverses v0.1's and v0.2's "Web Font Loader: not replaced" under factory DECISIONS row 136 (an outside request is fine when it is a core, disclosed part of the job and the owner starts it). Mike, 2026-12-28: "Yep this is exactly the type of thing we want to flag, let's make it right!" Nothing in v0.1 or v0.2 changes; v0.3 adds. v0.3 does not hold up the first release.
+
+| Capability | In v0.3 |
+| --- | --- |
+| **Web Font Loader, served locally**: when the Scan finds Google's Web Font Loader (`ajax.googleapis.com/ajax/libs/webfont/<version>/webfont.js`) and the Google families its config asks for, it fetches those families like any other (F3), fetches the loader once, and stores a **local loader**: the library with a short wrapper that turns the config's `google` families into `custom` families pointing at the local stylesheet. Pages then load the local loader in place of Google's, by swapping its URL at render time. Where the page's `WebFont.load` call or `WebFontConfig` lives (inline in the page, or in a theme's or plugin's own enqueued script) doesn't matter: the call is untouched and the wrapper inside the loader does the change. No file outside our folder is written (§6 rule 4) | **v0.3** (F10) |
+
+**How, and why this way.** The other option, rewriting each call's config, works only for a call printed inline in the page; a call inside an enqueued script file would need that file edited or copied. Swapping the loader's URL is one swap wherever the call is, and the loader's URL is either an enqueued script's `src` (`script_loader_src`) or a string in the page's HTML (`HtmlSwap`, which already buffers pages with a Google host). The local loader replaces a script the page already had, so a page gains no script (§10).
+
+**Fallback, never half-changed:** a page whose loader or call the plugin can't handle (the list in F10) is left exactly as it is, and its log row stays "Web Font Loader: not replaced" with today's fix text and the cause. The loader is swapped only when every Web Font Loader call the Scan found was read and each of its Google families stored.
+
+**Still not done in v0.3:** a Web Font Loader that is not Google's file on `ajax.googleapis.com` (a copy bundled in a theme, or another CDN); its Google families are not replaced, and the log says why. CSS files that no handle enqueues stay not doing (#92).
 
 ## 8. User flows and acceptance criteria
 
@@ -174,6 +188,21 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
    - [ ] Given a subscriber or an editor calls the Scan route, then 403 as in F1 (permission state); a visitor sees only the swapped URL.
    - [ ] Given **Remove all local fonts** (F7), then the copies are deleted with the rest and the original file loads.
    - [ ] Given a page that enqueues no stylesheet from the map, then its output is byte-for-byte the same as with the plugin inactive.
+10. **F10. Web Font Loader, served locally (v0.3).** Inside the Scan, and when a visitor loads a page. Fixture addition, two pages of `perffonts-fixture`:
+    - **inline** (`/wfl-inline/`): an inline `<script>` sets `WebFontConfig = { google: { families: ['Open Sans:400,700italic:latin'] }, custom: { families: ['Fixture Icons'], urls: ['<theme URL>/icons.css'] } }` and then adds the loader with `wf.src = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js'` (Google's async snippet).
+    - **enqueued** (`/wfl-enqueued/`): the theme enqueues the loader by URL (handle `fixture-webfont`) and its own `perffonts-fixture/wfl.js` (handle `fixture-wfl`, depends on `fixture-webfont`), which calls `WebFont.load({ google: { families: ['Merriweather:400'] }, typekit: { id: 'abc1234' } })`.
+    - [ ] Given the fixture, when a Scan runs, then it lists Open Sans and Merriweather as found "in Web Font Loader" with the page or the script file they came from, builds the Google CSS URL the loader itself would ask for (`fonts.googleapis.com/css?family=…`, with the call's subsets), and fetches each like any other (F3).
+    - [ ] Given those families stored, then the Scan fetches the loader once from `ajax.googleapis.com` (whatever 1.x version the page names, it fetches the one version the code pins, §15.10), checks it (200, ≤ 64 KB, the pinned SHA-256), and stores `uploads/performant-local-fonts/webfont/webfont.js`: the library, then the wrapper with the table of stored families and their local stylesheet URLs.
+    - [ ] Given the stored loader, when a visitor loads either fixture page, then the browser requests no `fonts.googleapis.com`, `fonts.gstatic.com` or `ajax.googleapis.com` URL, loads the local loader (with a `ver` of its hash) and the local stylesheet, and Web Font Loader reports the families active (`wf-active` on `<html>`).
+    - [ ] Given a call's Google family stored with `400,700italic`, then the wrapper passes it as a `custom` family `Open Sans:n4,i7` (Web Font Loader's own variation names) with the local stylesheet in `urls`, so its active and inactive events still fire.
+    - [ ] Given non-Google families in the same call (the `custom` and `typekit` modules in the fixture), then they are passed on exactly as written; `use.typekit.net` stays logged as "Other font host: not handled" (F6).
+    - [ ] Given a call the Scan can't read (its families are a variable, a function call or a joined string, not a literal list of strings), or a loader URL found only inside an enqueued script file, or a loader that is not Google's file on `ajax.googleapis.com`, then nothing is swapped on any page, the log row stays "Web Font Loader: not replaced" with the cause and today's fix, and the page's output is byte-for-byte the same as without v0.3.
+    - [ ] Given a Google family in the call failed to fetch (F3), or the loader failed its checks, then no loader is swapped and the row stays "Web Font Loader: not replaced" with the cause (§6 rule 3: no half set). The other families on the site are served as before.
+    - [ ] Given a visitor's page whose inline call now asks for a Google family the Scan did not store (a theme update), then the wrapper drops that family rather than ask Google (as F4 removes an unstored URL), and the log records "New Google font found since the last Scan: Scan again". A family added inside an enqueued script file is dropped the same way and found at the next Scan.
+    - [ ] Given the loader cannot be written, then nothing is swapped and the screen says "Can't write to wp-content/uploads/performant-local-fonts" with the fix (error state). Empty state: no Web Font Loader found, so the families table shows no "Web Font Loader" source and nothing is fetched from `ajax.googleapis.com`.
+    - [ ] Given a subscriber or an editor calls the Scan route, then 403 as in F1 (permission state).
+    - [ ] Given **Remove all local fonts** (F7), then the local loader is deleted with the rest and pages load Google's loader as before.
+    - [ ] Given a page with no Web Font Loader, then its output is the same as in v0.2; given a page with no Google font host at all, byte-for-byte the same as with the plugin inactive (§6 rule 7).
 
 ## 9. Design
 
@@ -199,6 +228,9 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 | 16 | `Cli\Command` | `wp local-fonts` | ScanJob, FontStore |
 | 17 | `Fetch\FileCopier` (**v0.2**) | Read a local enqueued CSS file (never write it), replace its Google `@import`, make its relative paths absolute, store the copy with the source's size and modified time | CssScanner, CssRewriter, FontStore |
 | 18 | `Serve\FileSwap` (**v0.2**) | `style_loader_src`: swap an enqueued file's URL for its copy when the source is unchanged; otherwise leave it and record "Changed since the Scan" | FontStore, HostLog |
+| 19 | `Detect\WebFontScanner` (**v0.3**) | Read a Web Font Loader config (`WebFont.load({…})` or `WebFontConfig = {…}`) from script text: the `google` families and subsets when they are a literal list of strings, otherwise "can't read" with the cause; the Google CSS URL the loader would build | GoogleUrl |
+| 20 | `Fetch\LoaderBuilder` (**v0.3**) | Fetch the pinned loader once, check size and SHA-256, and store the local loader: the library plus the wrapper and its family table (Google family → `custom` family and local stylesheet URL) | C7, FontStore |
+| 21 | `Serve\LoaderSwap` (**v0.3**) | `script_loader_src` and, through `HtmlSwap`, the loader URL in a `<script src>` or an inline script's string: swap to the local loader when the map says it is complete; otherwise leave the page alone | FontStore, HostLog |
 
 **Data:**
 
@@ -209,6 +241,8 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 | Last Scan: time, result per family, errors | option `perffonts_scan`, autoload no | none | yes |
 | Font host log: host, state, source, sample page path, count, first and last seen | option `perffonts_host_log`, autoload no, 500 rows | empty | yes |
 | Font files, rewritten CSS, an `index.php` | `uploads/performant-local-fonts/` (per site on multisite) | none | yes, unless "Keep data" |
+| (**v0.3**) The local loader's hash, present only when it may be swapped | a short `wfl` key in `perffonts_map` (no new option); the loader's path is fixed, and its family table is in the file, not the option (§15.11) | none | yes |
+| (**v0.3**) The local loader | `uploads/performant-local-fonts/webfont/webfont.js` | none | yes, unless "Keep data" |
 
 The map is autoloaded because the front end needs it on every page that has a Google font, and an autoloaded option costs no query. If it grows past 3 KB the screen says so, and the developer revisits this (§15.3).
 
@@ -229,6 +263,8 @@ The map is autoloaded because the front end needs it on every page that has a Go
 | `src/Cli/Command` | F8 | WP-CLI |
 | `src/Fetch/FileCopier` (**v0.2**) | F9 | administrator, WP-CLI |
 | `src/Serve/FileSwap` (**v0.2**) | F9 | visitor (logged out), logged-in subscriber |
+| `src/Detect/WebFontScanner`, `src/Fetch/LoaderBuilder` (**v0.3**) | F10 | administrator, WP-CLI |
+| `src/Serve/LoaderSwap` (**v0.3**) | F10 | visitor (logged out), logged-in subscriber |
 
 ## 10. Performance budget
 
@@ -243,6 +279,9 @@ The map is autoloaded because the front end needs it on every page that has a Go
 | **v0.2** Front-end page that enqueues a copied file | +0 queries; one file stat per swapped file (to compare size and modified time), no script, no extra style tag | a test counting queries and `filemtime` calls on a fixture page |
 | **v0.2** Autoload | the copies' records live in a `files` key of the existing `perffonts_map` (no new option); the 3 KB budget above holds with 10 families and 1 copied file (§15.7) | the autoload size test, extended |
 | **v0.2** Scan | one copy per job batch; source file ≤ 1 MB | PHPUnit |
+| **v0.3** Front-end page with Web Font Loader | +0 queries; no added script (the local loader replaces the page's own); the local loader is at most 4 KB larger than Google's file; no request to Google from the server or the browser | a test counting queries and outbound requests on the two fixture pages; the loader's size in `LoaderBuilderTest` |
+| **v0.3** Scan | the loader fetched once per Scan, ≤ 64 KB; up to 20 of the page's own enqueued script files read for a config, each ≤ 1 MB, only on pages that load Web Font Loader | PHPUnit |
+| **v0.3** Autoload | the 3 KB budget above holds with 10 families, 1 copied file and the `wfl` key (§15.11) | the autoload size test, extended |
 
 ## 11. Compatibility
 
@@ -273,14 +312,19 @@ The map is autoloaded because the front end needs it on every page that has a Go
 | F9 (**v0.2**) | PHPUnit `FileCopierTest` | `@import` replaced; relative `url()` and `@import` made absolute; size, count and location caps; source never written |
 | F9, §6.4 (**v0.2**) | PHPUnit `FileSwapTest`, `NoForeignWritesTest` | swap only when the source is unchanged; "Changed since the Scan" row; a source file's bytes and modified time are the same after a Scan |
 | F9, §6.1 (**v0.2**) | Playwright `legacy-file.spec.ts` | after a Scan, no browser request to a Google font host and none for the original file on the fixture page |
+| F10, F2 (**v0.3**) | PHPUnit `WebFontScannerTest` | inline `WebFont.load` and `WebFontConfig`; a call in an enqueued script file; Google families with weights, styles and subsets; `custom` and `typekit` families in the same call ignored; each unreadable form (variable, function call, joined string) reported as "can't read" with the cause; the Google CSS URL built as the loader would |
+| F10, F3, §6.3 (**v0.3**) | PHPUnit `LoaderBuilderTest` | fetched once from `ajax.googleapis.com` at the pinned version; size and SHA-256 checks; a failed check or a failed family stores no loader and leaves the `wfl` key unset; the family table maps `400,700italic` to `n4,i7`; deleted by Remove all |
+| F10, §6.1, §6.2, §6.7 (**v0.3**) | PHPUnit `LoaderSwapTest`, `FrontEndOutboundTest` | the enqueued loader's `src` and the inline string URL swapped when `wfl` is set; nothing swapped and the page byte-identical when it is not (the fallback); an unstored Google family in an inline call logged as new; zero outbound requests on both fixture pages |
+| F10, §6.1 (**v0.3**) | Playwright `webfont-loader.spec.ts`, on the inline and the enqueued fixture page | after a Scan, no browser request to `fonts.googleapis.com`, `fonts.gstatic.com` or `ajax.googleapis.com`; `wf-active` on `<html>`; the `custom` family's file and the Typekit request still made; with an unreadable call, the page is unchanged and the log row says "Web Font Loader: not replaced" |
 
-Edge cases to test: a page-cache plugin serving a page cached before the Scan (the screen tells the owner to clear the page cache after a Scan); a Google URL inside an HTML comment or a `<script>` string (left alone); a URL with 20 families; a family with no `latin` subset; multisite with two sites using the same font; an uploads folder on another domain (a CDN rewrite of `uploads`); a Scan interrupted half way and resumed.
+Edge cases to test: a page-cache plugin serving a page cached before the Scan (the screen tells the owner to clear the page cache after a Scan); a Google URL inside an HTML comment or a `<script>` string (left alone; from v0.3 the one exception is Web Font Loader's own URL in an inline script, which F10 swaps); (**v0.3**) a page with two Web Font Loader calls, one readable and one not (nothing swapped); `WebFontConfig` set after the loader has run (Web Font Loader ignores it; so does the wrapper); a loader URL with `1` or `1.6` as its version; a call with only non-Google families (nothing found, nothing fetched); a Google family named twice with different weights (one family, both weights); a URL with 20 families; a family with no `latin` subset; multisite with two sites using the same font; an uploads folder on another domain (a CDN rewrite of `uploads`); a Scan interrupted half way and resumed.
 
 ## 13. Privacy, security and outside connections
 
 - **Outside connections:** Scan, Re-fetch and `wp local-fonts scan` make the server request Google's font CSS (`fonts.googleapis.com`) and font files (`fonts.gstatic.com`). Nothing else contacts Google; no visitor's browser does. The owner starts each one. Readme "External services": "When you press Scan or Re-fetch, your server downloads font stylesheets from fonts.googleapis.com and font files from fonts.gstatic.com (Google Fonts). Your server's IP address and a browser user agent are sent with each request; no visitor data is. Google's terms: https://developers.google.com/fonts/terms; privacy: https://policies.google.com/privacy." A Scan also loads the site's own pages by loopback.
+- **(v0.3) Web Font Loader:** when a Scan finds Google's Web Font Loader, the server also downloads the loader once from `ajax.googleapis.com`, in the same owner-started Scan; nothing at a visitor's page load (§6 rule 2). The readme's "External services" entry adds: "If your pages use Google's Web Font Loader, a Scan also downloads that script (webfont.js) once from ajax.googleapis.com, so your pages can load it from your site." The stored file keeps its Apache 2.0 licence header; the readme credits it.
 - **Personal data:** none stored. The host log keeps a page path, not a visitor's address or IP.
-- **Security:** downloads only from the two Google hosts, by `wp_safe_remote_get`; file type checked by its first bytes; size caps (§10); file names are hashes, never from the URL; the folder has an `index.php`. All routes need `manage_options` and a nonce.
+- **Security:** downloads only from the two Google hosts (three from v0.3: the loader is a script served from the site's own domain, so it is accepted only when its SHA-256 matches the one the code pins, §15.10), by `wp_safe_remote_get`; file type checked by its first bytes; size caps (§10); file names are hashes, never from the URL; the folder has an `index.php`. All routes need `manage_options` and a nonce.
 
 ## 14. Install, upgrade, deactivate, uninstall
 
@@ -301,6 +345,8 @@ Edge cases to test: a page-cache plugin serving a page cached before the Scan (t
    **Answer, measured on 2026-12-27** by `AutoloadFlagsTest` (10 families, two preloads, copy records with 51 to 56 character paths and one import each), `autoload_bytes()`: 0 copies 2,741; 1 copy 3,040; 2 copies 3,315; 3 copies 3,590. Three do not fit, and two do not either, so the cap is lowered to **1** (`FileCopier::MAX_COPIES`). The budget stays 3,072, which one copy leaves 32 bytes of headroom under. A copy's record costs about 275 to 300 bytes, so the figure depends on path length; a longer path can take the one copy over the budget, and the test would then fail.
 8. **(v0.2) Page cache:** a page cached before the Scan keeps the original file URL; the screen says to clear the page cache after a Scan (as in §12 edge cases). Whether a cache plugin's own minified copy of an enqueued file is still seen by `style_loader_src`: answered on 2026-12-28 (#123) by the "LiteSpeed Cache, CSS minify only" case in `tests/e2e/compat-cache.spec.ts` (LiteSpeed Cache 7.9.5, CSS minify on, combine off). It minifies the theme's own local CSS and leaves the Google stylesheet to us, so our swap still runs and the page asks for our local copy. A plugin that rewrote a Google stylesheet's URL before ours is not covered by the test.
 9. **Popular block themes and Google fonts:** answered on 2026-12-27 (#57). None of the popular block themes checked loads a Google font on a default install; they ship their fonts with the theme or use system fonts. Checked on 2026-12-26 and 2026-12-27 by searching each theme's files for `fonts.googleapis.com` and `fonts.gstatic.com`: twentytwentytwo, extendable, yith-wonder, envo-blocks-store, ipsum, purple, elastra, raft, ollie, neve-fse, variations, bluehost-blueprint, envo-magazine-blocks and spectra-one (Google only in a font-install admin helper). Some popular classic themes do not either: a Scan on a default install found nothing for twentyfifteen 4.3, twentysixteen 3.9, twentyseventeen 4.2 (now bundled), sydney, popularfx, oceanwp, newsmatic, hybridmag, sinatra, vantage, inspiro, botiga, customify and zakra. The Lead dropped the two-block-theme minimum (#57): the fixture is 8 classic themes that do load Google fonts, in `tests/e2e/themes.json`.
+10. **(v0.3) The pinned loader:** the code fetches one version of `webfont.js` (1.6.26, believed to be the newest Google hosts; not checked, as below) for any 1.x URL, and accepts it only with the SHA-256 the code pins. The real file needs `ajax.googleapis.com`, which the developer's sandbox can't reach, so the tests use a recorded copy (`tests/fixtures/google/webfont.js`) and a person checks the version and the hash against the real file on the release checklist (#124), as for §15.2 and §15.4. A page asking for a 0.x loader is the fallback (not replaced).
+11. **(v0.3) Autoload with the loader:** one copy leaves 32 bytes under the 3 KB budget (§15.7), so the `wfl` key holds only a short hash and the family table lives in the loader file. If 10 families, 1 copy and the key still don't fit, the developer reports the measured size on the F10 issue; the Lead decides, and the budget is not raised in that PR. *The developer, in the F10 issue.*
 
 ## 16. Sources
 
