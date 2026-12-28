@@ -14,9 +14,9 @@
 
 ## 1. One-liner
 
-Hosts the Google Fonts your theme and plugins load on your own site. One scan, and no visitor's browser contacts Google for fonts.
+Hosts the Google Fonts your theme and plugins load on your own site. One scan, and no visitor's browser contacts Google for the fonts it finds.
 
-(130 characters.)
+(143 characters.)
 
 ## 2. The problem and who has it
 
@@ -286,8 +286,8 @@ Edge cases to test: a page-cache plugin serving a page cached before the Scan (t
 
 - **Install and activate:** nothing changes on the front end until a Scan has stored at least one family (§6 rule 3). No notice outside our screen.
 - **Upgrade:** migrations are versioned (CORE C12); a change to the map's format re-reads the stored CSS, never re-downloads.
-- **Deactivate:** pages load fonts as before; stored files and options are kept.
-- **Uninstall:** removes the four options and the folder, unless "Keep data" is ticked; on multisite, for each site.
+- **Deactivate:** pages load fonts as before; stored files and options are kept. A Scan's pending WP-Cron batch event (`perffonts_scan_batch`) is kept too; with the plugin off it has no callback. A Scan stopped by deactivation keeps its "running" state until its lock expires (10 minutes), and the screen then says a Scan is already running until then. Docs: `docs/ROLLBACK.md`.
+- **Uninstall:** removes the four options and the folder, unless "Keep data" is ticked; on multisite, for each site. The pending `perffonts_scan_batch` event is not removed (see `docs/ROLLBACK.md`).
 
 ## 15. Open questions
 

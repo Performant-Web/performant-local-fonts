@@ -7,13 +7,13 @@ Stable tag: 0.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Hosts the Google Fonts your theme and plugins load on your own site. One scan, and no visitor's browser contacts Google for fonts.
+Hosts the Google Fonts your theme and plugins load on your own site. One scan, and no visitor's browser contacts Google for the fonts it finds.
 
 == Description ==
 
 Performant Local Fonts is in development and not yet released.
 
-Performant Local Fonts hosts Google Fonts on your own site, so your visitors' browsers never contact Google for them. Press Scan once. The plugin finds the Google fonts your site loads, downloads them to your server and serves them from your site instead.
+Performant Local Fonts hosts Google Fonts on your own site, so your visitors' browsers do not contact Google for the fonts it finds. Press Scan once. The plugin finds the Google fonts your site loads, downloads them to your server and serves them from your site instead.
 
 **What a Scan does**
 
@@ -35,7 +35,7 @@ Performant Local Fonts hosts Google Fonts on your own site, so your visitors' br
 
 The whole job is free.
 
-Use the plugin to host Google Fonts locally, remove Google Fonts from your visitors' requests, and get Google Fonts without a request to Google from the browser.
+Use the plugin to host Google Fonts locally, and remove the requests your visitors' browsers would otherwise make to Google for the fonts it finds.
 
 **What it does not catch**
 
@@ -106,7 +106,7 @@ Another Scan is still running, from the screen or from WP-CLI. Fix: wait for it 
 
 = How do I get help? =
 
-Go to Settings → Local Fonts, press Copy diagnostics, and paste the block into your support request. Nothing is sent from your site.
+Go to Settings → Local Fonts, press Copy diagnostics, and paste the block into your support request. Copy diagnostics only copies text to your clipboard; nothing is sent from your site.
 
 == WP-CLI ==
 
@@ -122,6 +122,7 @@ Go to Settings → Local Fonts, press Copy diagnostics, and paste the block into
 * Settings → Local Fonts: status header, Scan with progress you can leave and resume, the families table with Re-fetch, the preload picker, the font host log and Remove all local fonts.
 * Copy diagnostics: a plain-text support block on the screen and in Site Health → Info. Nothing is sent anywhere.
 * "Keep fonts and settings when the plugin is deleted" on Settings → Local Fonts. Unticked by default; deleting the plugin removes its fonts and settings unless it is ticked.
+* Stylesheet files a theme or plugin loads that contain a Google `@import`: a rewritten copy is served from the plugin's folder, for one file of up to 1 MB. The original file is never edited, and the copy is served only while that file is unchanged since the Scan.
 * Readme: what the plugin does, what it does not catch, and the external service it uses.
-* Tested alongside WP Super Cache 3.1.7, LiteSpeed Cache 7.9.5 (CSS combine and minify) and Elementor 4.4.4: no Google font request on the tested pages.
+* Tested with WP Super Cache 3.1.7, LiteSpeed Cache 7.9.5 (CSS combine and minify) and Elementor 4.4.4 on the test site: in our browser tests, no request to a Google font host was made on the tested pages. The test site used a stand-in for Google, so this is not a test against Google itself.
 * Once a Scan has stored a font, enqueued Google font stylesheets, preconnect hints and theme.json font faces are swapped for the local copies at render time.
