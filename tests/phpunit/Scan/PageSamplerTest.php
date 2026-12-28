@@ -91,6 +91,56 @@ class PageSamplerTest extends WP_UnitTestCase {
 		$this->assertNotContains( 'https://elsewhere.example/page', $urls );
 	}
 
+	/**
+	 * With 12 published pages and 2 newer drafts, a Scan asks for exactly 10 pages and none of the drafts.
+	 *
+	 * The order is home, the newest published page, then the developer filter's list in its own order, with
+	 * repeats dropped and the list cut at 10. The drafts are the newest pages, so a draft-status leak in
+	 * newest() would show up as the second URL.
+	 */
+	public function test_a_scan_asks_for_exactly_ten_pages_in_order_and_never_a_draft() {
+		$links = array();
+		for ( $i = 1; $i <= 12; $i++ ) {
+			$links[] = get_permalink(
+				$this->factory()->post->create(
+					array(
+						'post_type'  => 'page',
+						'post_title' => "Page {$i}",
+						'post_date'  => sprintf( '2024-01-%02d 10:00:00', $i ),
+					)
+				)
+			);
+		}
+		$drafts = array();
+		foreach ( array( 'Draft A', 'Draft B' ) as $title ) {
+			$drafts[] = get_permalink(
+				$this->factory()->post->create(
+					array(
+						'post_type'   => 'page',
+						'post_status' => 'draft',
+						'post_title'  => $title,
+						'post_date'   => '2030-01-01 10:00:00',
+					)
+				)
+			);
+		}
+		add_filter(
+			'perffonts_scan_urls',
+			static function ( array $urls ) use ( $links ): array {
+				return array_merge( $urls, $links );
+			}
+		);
+
+		$urls = PageSampler::urls();
+
+		$expected = array_slice( array_values( array_unique( array_merge( array( home_url( '/' ), $links[11] ), $links ) ) ), 0, 10 );
+		$this->assertSame( $expected, $urls );
+		$this->assertCount( 10, $urls );
+		foreach ( $drafts as $draft ) {
+			$this->assertNotContains( $draft, $urls );
+		}
+	}
+
 	public function test_duplicate_urls_are_listed_once() {
 		add_filter(
 			'perffonts_scan_urls',
