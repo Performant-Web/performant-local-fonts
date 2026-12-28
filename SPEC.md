@@ -246,7 +246,7 @@ Fixture: the test theme `perffonts-fixture` enqueues `https://fonts.googleapis.c
 
 The map is autoloaded because the front end needs it on every page that has a Google font, and an autoloaded option costs no query. If it grows past 3 KB the screen says so, and the developer revisits this (§15.3).
 
-- **Hooks:** `style_loader_src`, `wp_resource_hints`, `wp_theme_json_data_theme`, `wp_theme_json_data_user`, `template_redirect` (starts the output buffer late, so a page-cache plugin's buffer is outside ours and caches the swapped page), `wp_head` (preloads). Filters for developers: `perffonts_scan_urls` (the pages a Scan loads), `perffonts_skip_html` (return true to leave one response alone).
+- **Hooks:** `style_loader_src`, `script_loader_src`, `wp_resource_hints`, `wp_theme_json_data_theme`, `wp_theme_json_data_user`, `template_redirect` (starts the output buffer late, so a page-cache plugin's buffer is outside ours and caches the swapped page), `wp_head` (preloads). Filters for developers: `perffonts_scan_urls` (the pages a Scan loads), `perffonts_skip_html` (return true to leave one response alone).
 - **REST:** `POST /performant-local-fonts/v1/scan`, `GET /scan` (progress), `POST /families/<id>/refetch`, `DELETE /families` (remove all), `POST /settings`; capability `manage_options`, nonce, schema-validated.
 - **Admin UI:** one submenu, Settings → Local Fonts. Status header: green "Fonts served locally; no Google font host seen since <time>", amber "New Google font found: Scan again" or "Some fonts not replaced", red "Scan failed" with the cause. Native tables for families and the log; empty state "Not scanned yet"; progress while a Scan runs, which can be left and resumed.
 
