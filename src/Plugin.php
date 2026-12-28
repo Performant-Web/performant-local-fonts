@@ -36,6 +36,7 @@ final class Plugin {
 		);
 
 		( new Serve\StyleSwap( new Store\FontStore() ) )->register();
+		( new Serve\LoaderSwap( new Store\FontStore() ) )->register();
 		( new Serve\FileSwap( new Store\FontStore(), new Log\HostLog() ) )->register();
 		$preload = new Serve\Preload( new Store\FontStore() );
 		$preload->register();
