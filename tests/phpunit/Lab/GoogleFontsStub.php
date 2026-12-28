@@ -65,6 +65,23 @@ class GoogleFontsStub {
 	}
 
 	/**
+	 * How many requests asked for a Web Font Loader file, so a test can assert "once".
+	 */
+	public function loader_requests(): int {
+		return count( array_filter( $this->requests, array( self::class, 'is_loader' ) ) );
+	}
+
+	/**
+	 * Whether a URL is a Web Font Loader file on Google's script host.
+	 *
+	 * @param string $url The request URL.
+	 */
+	private static function is_loader( string $url ): bool {
+		return 'ajax.googleapis.com' === wp_parse_url( $url, PHP_URL_HOST )
+			&& 0 === strpos( (string) wp_parse_url( $url, PHP_URL_PATH ), '/ajax/libs/webfont/' );
+	}
+
+	/**
 	 * The `pre_http_request` callback.
 	 *
 	 * @param false|array|WP_Error $preempt Unused.
@@ -86,6 +103,11 @@ class GoogleFontsStub {
 
 		if ( 'fonts.googleapis.com' === $host && 0 === strpos( $path, '/css' ) ) {
 			return $this->css( (string) wp_parse_url( $url, PHP_URL_QUERY ) );
+		}
+		if ( self::is_loader( $url ) ) {
+			// Web Font Loader 1.6.26's built file, whatever version the path names.
+			$body = file_get_contents( dirname( __DIR__, 2 ) . '/fixtures/google/webfont.js' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local fixture.
+			return $this->response( 200, (string) $body, array( 'content-type' => 'text/javascript' ) );
 		}
 		if ( 'fonts.gstatic.com' === $host ) {
 			// "wOF2" is what the plugin's type check looks for (SPEC F3), padded to look like a file.
