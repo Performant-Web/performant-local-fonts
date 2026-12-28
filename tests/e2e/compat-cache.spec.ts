@@ -144,3 +144,46 @@ test.describe( 'LiteSpeed Cache, CSS combine and minify', () => {
 		}
 	} );
 } );
+
+// SPEC §15.8: does a cache plugin's own minified copy of an enqueued file get past `style_loader_src`? LiteSpeed's
+// CSS minify (no combine) rewrites the URLs of enqueued local stylesheets; the Google stylesheet is ours to swap.
+test.describe( 'LiteSpeed Cache, CSS minify only', () => {
+	test.describe.configure( { timeout: 180_000 } );
+	test.use( { storageState: LOGGED_OUT } );
+	let installed = false;
+	let scan = '';
+
+	test.beforeAll( () => {
+		installed = addPinnedPlugin( 'litespeed-cache' );
+		wpCli( 'litespeed-option set optm-css_min 1' );
+		wpCli( 'litespeed-option set optm-css_comb 0' );
+		setUpFixtureTheme();
+		scan = wpCli( 'local-fonts scan' );
+	} );
+
+	test.afterAll( () => {
+		wpCli( 'litespeed-option set optm-css_min 0' );
+		wpCli( 'litespeed-purge all' );
+		removePinnedPlugin( 'litespeed-cache', installed );
+		tearDownFixtureSite();
+	} );
+
+	test( 'the enqueued Google stylesheet is swapped, and no Google host is asked', async ( { page, baseURL } ) => {
+		const requests = await recordRequests( page, new URL( baseURL as string ).host );
+		const response = await page.goto( '/', { waitUntil: 'load' } );
+		const html = await ( response as NonNullable< typeof response > ).text();
+		const minified = requests.filter( ( url ) => /\/wp-content\/litespeed\/.+\.css/.test( url ) );
+		test.info().annotations.push(
+			{ type: 'litespeed minified files', description: minified.join( ', ' ) || 'none' },
+			{ type: 'families the Scan stored', description: scan.trim() }
+		);
+
+		expect( requests.filter( isGoogleFontUrl ) ).toEqual( [] );
+		expect( html ).not.toMatch( /fonts\.(?:googleapis|gstatic)\.com/ );
+		// Observed with LiteSpeed Cache 7.9.5: it minifies the theme's own CSS (litespeed/css/*.css) and leaves the
+		// Google stylesheet to us, so the page asks for one of our local stylesheets (a font file is asked for only
+		// when the minified theme CSS uses the family, which is not what this case checks).
+		const local = Object.values( familyHashes() ).map( ( hash ) => FONT_FOLDER + hash + '/style.css' );
+		expect( requests.filter( ( url ) => local.some( ( path ) => url.includes( path ) ) ).length, 'a local stylesheet' ).toBeGreaterThan( 0 );
+	} );
+} );
