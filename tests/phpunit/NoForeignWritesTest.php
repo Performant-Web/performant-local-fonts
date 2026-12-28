@@ -63,6 +63,56 @@ class NoForeignWritesTest extends WP_UnitTestCase {
 		$this->assertSame( $before, $after );
 	}
 
+	public function test_a_loader_scan_writes_only_under_our_folder_and_leaves_wfl_js_alone() {
+		update_option( 'perffonts_fixture_wfl', 1 );
+		( new FontStore() )->delete_all();
+		delete_option( ScanJob::OPTION );
+		switch_theme( 'perffonts-fixture' );
+		$loader = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';
+		// phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedScript -- Page HTML for the stub.
+		$pages = array(
+			'/wfl-inline/'   => "<html><head><script>WebFontConfig = { google: { families: ['Open Sans:400,700italic:latin'] } }; wf.src = '" . $loader . "';</script></head></html>",
+			'/wfl-enqueued/' => '<html><head><script src="' . $loader . '"></script><script src="' . get_stylesheet_directory_uri() . '/wfl.js"></script></head></html>',
+		);
+		// phpcs:enable WordPress.WP.EnqueuedResources.NonEnqueuedScript
+		$serve = static function ( $pre, $args, $url ) use ( $pages ) {
+			unset( $args );
+			$path = (string) wp_parse_url( $url, PHP_URL_PATH );
+			if ( wp_parse_url( $url, PHP_URL_HOST ) !== wp_parse_url( home_url(), PHP_URL_HOST ) || ! isset( $pages[ $path ] ) ) {
+				return $pre;
+			}
+			return array(
+				'headers'  => array(),
+				'body'     => $pages[ $path ],
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+		add_filter( 'pre_http_request', $serve, 20, 3 );
+		add_filter( 'perffonts_scan_urls', static fn() => array_map( 'home_url', array_keys( $pages ) ) );
+		$stub = GoogleFontsStub::install();
+		wp_upload_dir();
+
+		$wfl    = get_stylesheet_directory() . '/wfl.js';
+		$bytes  = file_get_contents( $wfl ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Fixture file.
+		$mtime  = filemtime( $wfl );
+		$before = $this->snapshot();
+		( new ScanJob() )->run_all();
+		$after = $this->snapshot();
+		$stub->uninstall();
+		remove_filter( 'pre_http_request', $serve, 20 );
+		clearstatcache();
+
+		$this->assertNotNull( ( new FontStore() )->loader_url(), 'The Scan built the loader, so it did write.' );
+		$this->assertSame( $bytes, file_get_contents( $wfl ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Fixture file.
+		$this->assertSame( $mtime, filemtime( $wfl ) );
+		$this->assertSame( $before, $after );
+	}
+
 	public function test_copying_and_serving_a_stylesheet_file_leaves_the_original_alone() {
 		$store   = new FontStore();
 		$poppins = 'https://fonts.googleapis.com/css2?family=Poppins:wght@400';

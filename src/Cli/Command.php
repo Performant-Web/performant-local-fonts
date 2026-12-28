@@ -8,6 +8,7 @@
 namespace Performant\LocalFonts\Cli;
 
 use Performant\LocalFonts\Admin\FontsRest;
+use Performant\LocalFonts\Lifecycle;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Scan\ScanJob;
 use Performant\LocalFonts\Store\FontStore;
@@ -71,6 +72,11 @@ class Command {
 			$this->table( $rows, array( 'families', 'files', 'size' ), $format );
 			$this->line( 'Total size: ' . size_format( $store->total_bytes() ) );
 			$this->line( 'Last Scan: ' . ( null !== $scan && $scan['finished'] ? gmdate( 'Y-m-d H:i:s', (int) $scan['finished'] ) . ' UTC' : 'not finished' ) );
+		}
+		$loader = $store->loader_url();
+		if ( null !== $loader ) {
+			$file = Lifecycle::folder() . '/webfont/webfont.js';
+			$this->line( 'Web Font Loader: served locally (webfont/webfont.js, ' . size_format( is_file( $file ) ? (int) filesize( $file ) : 0 ) . ')' );
 		}
 		$copies = $this->copy_rows();
 		if ( array() !== $copies ) {
@@ -151,6 +157,10 @@ class Command {
 				? $copy['relative'] . ': copied'
 				: sprintf( '%s: not copied (%s)', $copy['relative'], $result['cause'] ?? 'not run' );
 		}
+		$loader = $state['results']['loader'] ?? null;
+		if ( null !== $loader ) {
+			$lines[] = 'stored' === $loader['state'] ? 'Web Font Loader: served locally' : 'Web Font Loader: not replaced (' . $loader['cause'] . ')';
+		}
 		return $lines;
 	}
 
@@ -194,7 +204,7 @@ class Command {
 	 * @return string[]
 	 */
 	private function entry_files( array $entry ): array {
-		$dir   = dirname( \Performant\LocalFonts\Lifecycle::folder() . '/' . $entry['path'] );
+		$dir   = dirname( Lifecycle::folder() . '/' . $entry['path'] );
 		$files = glob( $dir . '/*.woff2' );
 		return false === $files ? array() : $files;
 	}
