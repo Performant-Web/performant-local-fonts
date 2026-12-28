@@ -219,4 +219,14 @@ class HtmlSwapTest extends WP_UnitTestCase {
 		$out = $this->swapper()->swap( '<style>@font-face{font-family:X;src:url(' . self::FILE . ')}p{b:c}</style>' );
 		$this->assertSame( '<style>p{b:c}</style>', $out );
 	}
+
+	public function test_a_google_url_in_a_non_loader_script_string_is_left_alone() {
+		$store = new FontStore();
+		$store->put_family( self::INTER, 'css', array(), array( 'Inter' ) );
+		$store->put_loader( 'window.WebFont={};' );
+		$page = "<html><script>var u = 'https://fonts.googleapis.com/css2?family=Zed';</script></html>";
+
+		$this->assertSame( $page, ( new HtmlSwap( $store, new HostLog() ) )->swap( $page ) );
+		$store->delete_all();
+	}
 }

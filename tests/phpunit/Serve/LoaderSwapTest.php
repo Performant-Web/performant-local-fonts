@@ -7,6 +7,8 @@
 
 namespace Performant\LocalFonts\Tests\Serve;
 
+use Performant\LocalFonts\Log\HostLog;
+use Performant\LocalFonts\Serve\HtmlSwap;
 use Performant\LocalFonts\Serve\LoaderSwap;
 use Performant\LocalFonts\Store\FontStore;
 use WP_Scripts;
@@ -34,6 +36,7 @@ class LoaderSwapTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		$this->store->delete_all();
+		delete_option( HostLog::OPTION );
 		unset( $GLOBALS['wp']->query_vars['rest_route'] );
 		set_current_screen( 'front' );
 		parent::tear_down();
@@ -124,5 +127,55 @@ class LoaderSwapTest extends WP_UnitTestCase {
 		$this->printed( self::GOOGLE );
 
 		$this->assertSame( 0, $calls );
+	}
+
+	// phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedScript -- The HTML under test.
+
+	private const CONFIG = "WebFontConfig = { google: { families: ['Lato:400'] } };\n";
+
+	/**
+	 * Runs a page through the buffer callback.
+	 *
+	 * @param string $html The page.
+	 */
+	private function buffered( string $html ): string {
+		return ( new HtmlSwap( $this->store, new HostLog() ) )->swap( $html );
+	}
+
+	public function test_inline_and_printed_loader_urls_are_swapped_and_the_config_is_untouched() {
+		$this->stored_with_loader();
+		$ver  = (string) $this->store->loader_url();
+		$rel  = (string) preg_replace( '#^https?:#', '', $ver );
+		$cfg  = "WebFontConfig = { google: { families: ['Inter'] } };\n";
+		$page = '<html><head><script src="' . self::GOOGLE . '"></script><script>' . $cfg . "wf.src = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';"
+			. "var u = ('https:' == document.location.protocol ? 'https' : 'http') + '://ajax.googleapis.com/ajax/libs/webfont/1/webfont.js';</script></head></html>";
+		$out  = $this->buffered( $page );
+
+		$this->assertStringNotContainsString( 'googleapis', $out );
+		$this->assertStringContainsString( '<script src="' . $ver . '">', str_replace( '&amp;', '&', $out ) );
+		$this->assertStringContainsString( "wf.src = 'https:" . $rel . "';", $out );
+		$this->assertStringContainsString( "+ ':" . $rel . "';", $out ); // The prefix before the URL is kept.
+		$this->assertStringContainsString( $cfg, $out );
+	}
+
+	public function test_unstored_inline_family_is_logged_once() {
+		$this->stored_with_loader();
+		$page = '<script>' . self::CONFIG . "wf.src = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';</script>";
+
+		$this->buffered( $page );
+		$this->buffered( $page );
+
+		$rows = array_values( array_filter( ( new HostLog() )->rows(), static fn( $r ) => 'Web Font Loader' === $r['source'] ) );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( HostLog::STATE_REMOVED, $rows[0]['state'] );
+		$this->assertSame( 'fonts.googleapis.com', $rows[0]['host'] );
+	}
+
+	public function test_without_a_loader_a_loader_only_page_is_byte_identical() {
+		$this->store->put_family( 'https://fonts.googleapis.com/css2?family=Inter', 'css', array(), array( 'Inter' ) );
+		$page = '<html><script src="' . self::GOOGLE . '"></script><script>' . self::CONFIG . '</script></html>';
+
+		$this->assertSame( $page, $this->buffered( $page ) );
+		$this->assertSame( array(), ( new HostLog() )->rows() );
 	}
 }
