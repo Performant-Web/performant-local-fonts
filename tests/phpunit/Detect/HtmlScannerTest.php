@@ -89,6 +89,29 @@ class HtmlScannerTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'webfont-loader', 'webfont-loader' ), array_column( HtmlScanner::scan( $html ), 'kind' ) );
 	}
 
+	public function test_async_snippet_gives_one_row_with_its_url_and_script_text() {
+		$js    = "WebFontConfig = { google: { families: ['Open Sans:400'] } };(function(){var wf=document.createElement('script');wf.src='https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';})();";
+		$finds = HtmlScanner::scan( '<script>' . $js . '</script>' );
+
+		$this->assertCount( 1, $finds );
+		$this->assertSame( 'webfont-loader', $finds[0]['kind'] );
+		$this->assertSame( 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js', $finds[0]['url'] );
+		$this->assertSame( $js, $finds[0]['script'] );
+	}
+
+	public function test_loader_script_src_has_empty_script_text() {
+		$finds = HtmlScanner::scan( '<script src="https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js"></script>' );
+
+		$this->assertSame( '', $finds[0]['script'] );
+	}
+
+	public function test_webfont_js_on_another_host_is_webfont_loader_other() {
+		$finds = HtmlScanner::scan( '<script src="/wp-content/themes/x/js/webfont.js"></script>' );
+
+		$this->assertSame( array( 'webfont-loader-other' ), array_column( $finds, 'kind' ) );
+		$this->assertSame( '/wp-content/themes/x/js/webfont.js', $finds[0]['url'] );
+	}
+
 	public function test_other_font_host_stylesheet_is_reported() {
 		$finds = HtmlScanner::scan( '<link rel="stylesheet" href="https://use.typekit.net/abc1234.css">' );
 
