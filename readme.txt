@@ -11,8 +11,6 @@ Hosts the Google Fonts your theme and plugins load on your own site. One scan, a
 
 == Description ==
 
-Performant Local Fonts is in development and not yet released.
-
 Performant Local Fonts hosts Google Fonts on your own site, so your visitors' browsers do not contact Google for the fonts it finds. Press Scan once. The plugin finds the Google fonts your site loads, downloads them to your server and serves them from your site instead.
 
 **What a Scan does**
@@ -117,7 +115,6 @@ Go to Settings → Local Fonts, press Copy diagnostics, and paste the block into
 == Changelog ==
 
 = 0.1.0 =
-* In development.
 * The Scan runs as a resumable background job: it reads enqueued styles, theme.json, local stylesheet files and up to 10 of your pages, logs what it cannot replace, then downloads one Google stylesheet per step.
 * Settings → Local Fonts: status header, Scan with progress you can leave and resume, the families table with Re-fetch, the preload picker, the font host log and Remove all local fonts.
 * Copy diagnostics: a plain-text support block on the screen and in Site Health → Info. Nothing is sent anywhere.
