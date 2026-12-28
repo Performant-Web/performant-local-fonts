@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       Performant Local Fonts
- * Description:       Hosts the Google Fonts your theme and plugins load on your own site. One scan, and no visitor's browser contacts Google for fonts.
+ * Description:       Hosts the Google Fonts your theme and plugins load on your own site. One scan, and no visitor's browser contacts Google for the fonts it finds.
  * Version:           0.1.0
  * Requires at least: 6.8
  * Requires PHP:      8.0
