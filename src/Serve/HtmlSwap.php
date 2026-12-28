@@ -49,6 +49,13 @@ final class HtmlSwap {
 	private ?Preload $preload;
 
 	/**
+	 * Swaps Web Font Loader's URL in scripts.
+	 *
+	 * @var LoaderSwap
+	 */
+	private LoaderSwap $loader;
+
+	/**
 	 * Hashes of the stored stylesheets this page swapped.
 	 *
 	 * @var string[]
@@ -65,11 +72,13 @@ final class HtmlSwap {
 	/**
 	 * Takes the font map and the host log.
 	 *
-	 * @param FontStore $store The font map.
-	 * @param HostLog   $log   The host log.
-	 * @param Preload   $preload Adds the owner's preloads for families found only in the HTML.
+	 * @param FontStore       $store   The font map.
+	 * @param HostLog         $log     The host log.
+	 * @param Preload|null    $preload Adds the owner's preloads for families found only in the HTML.
+	 * @param LoaderSwap|null $loader  Swaps the loader in scripts.
 	 */
-	public function __construct( FontStore $store, HostLog $log, ?Preload $preload = null ) {
+	public function __construct( FontStore $store, HostLog $log, ?Preload $preload = null, ?LoaderSwap $loader = null ) {
+		$this->loader  = $loader ?? new LoaderSwap( $store );
 		$this->store   = $store;
 		$this->log     = $log;
 		$this->preload = $preload;
@@ -101,7 +110,7 @@ final class HtmlSwap {
 	 * @param string $html The buffered page.
 	 */
 	public function swap( string $html ): string {
-		if ( ! $this->has_google_host( $html ) || ! $this->is_html_response() ) {
+		if ( ! ( $this->has_google_host( $html ) || $this->loader->wants_page( $html ) ) || ! $this->is_html_response() ) {
 			return $html;
 		}
 		$this->rows   = array();
@@ -112,10 +121,8 @@ final class HtmlSwap {
 				$by_tag[ $find['tag_index'] ][] = $find;
 			}
 		}
-		if ( ! $by_tag ) {
-			return $html;
-		}
-		$out = $this->add_preloads( $this->edit( $html, $by_tag ) );
+		$out = $by_tag ? $this->edit( $html, $by_tag ) : $html;
+		$out = $this->add_preloads( $this->loader->swap_html( $out, $this->rows ) );
 		$this->write_log();
 		return $out;
 	}

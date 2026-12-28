@@ -39,11 +39,12 @@ class FrontEndOutboundTest extends WP_UnitTestCase {
 	 * Prints the fixture home page's head through the real buffer.
 	 *
 	 * @param FontStore $store The store.
+	 * @param string    $path  The page's path.
 	 */
-	private function render( FontStore $store ): string {
+	private function render( FontStore $store, string $path = '/' ): string {
 		switch_theme( 'perffonts-fixture' );
 		require __DIR__ . '/../fixtures/themes/perffonts-fixture/functions.php'; // Hooks the theme adds on load.
-		$this->go_to( home_url( '/' ) );
+		$this->go_to( home_url( $path ) );
 		$swap = new HtmlSwap( $store, new HostLog() );
 		$swap->register();
 		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Print the enqueued styles again.
@@ -84,6 +85,49 @@ class FrontEndOutboundTest extends WP_UnitTestCase {
 		foreach ( self::FAMILIES as $url ) {
 			$this->assertStringContainsString( $store->stylesheet_url( GoogleUrl::hash( (string) GoogleUrl::normalise( $url ) ) ), $out );
 		}
+		$stub->uninstall();
+	}
+
+	public function test_the_loader_fixture_pages_make_no_request_with_or_without_a_stored_loader() {
+		$stub  = GoogleFontsStub::install();
+		$calls = 0;
+		add_filter(
+			'pre_http_request',
+			static function ( $pre ) use ( &$calls ) {
+				++$calls;
+				return $pre;
+			}
+		);
+		update_option( 'perffonts_fixture_wfl', 1 );
+		self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_name'   => 'wfl-inline',
+				'post_status' => 'publish',
+			)
+		);
+		self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_name'   => 'wfl-enqueued',
+				'post_status' => 'publish',
+			)
+		);
+		$store = new FontStore();
+		$store->delete_all();
+		$store->put_family( self::FAMILIES['Inter'], 'css', array( 'a.woff2' => 'f' ), array( 'Inter' ) );
+		foreach ( array( false, true ) as $with_loader ) {
+			if ( $with_loader ) {
+				$store->put_loader( 'window.WebFont={};' );
+			}
+			foreach ( array( '/wfl-inline/', '/wfl-enqueued/' ) as $path ) {
+				$this->render( $store, $path );
+			}
+		}
+
+		$this->assertSame( 0, $calls );
+		$this->assertSame( array(), $stub->requests() );
+		delete_option( 'perffonts_fixture_wfl' );
 		$stub->uninstall();
 	}
 }
