@@ -447,6 +447,29 @@ class FontsScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 1, substr_count( $this->html(), 'Not stored' ) );
 	}
 
+	public function test_stored_line_counts_the_two_files_and_sums_their_bytes(): void {
+		$dir = \Performant\LocalFonts\Lifecycle::folder() . '/' . self::HASH;
+		wp_mkdir_p( $dir );
+		file_put_contents( $dir . '/a.woff2', str_repeat( 'a', 1000 ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		file_put_contents( $dir . '/b.woff2', str_repeat( 'b', 2500 ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		update_option(
+			FontStore::OPTION,
+			array(
+				self::HASH => array(
+					'path'     => self::HASH . '/style.css',
+					'ver'      => 'abcdef12',
+					'families' => array( 'Inter' ),
+					'url'      => 'https://fonts.googleapis.com/css2?family=Inter',
+				),
+			),
+			true
+		);
+		$this->scan();
+
+		$bytes = filesize( $dir . '/a.woff2' ) + filesize( $dir . '/b.woff2' );
+		$this->assertStringContainsString( esc_html( 'Stored: 2 files, ' . size_format( $bytes ) ), $this->html() );
+	}
+
 	public function test_no_stylesheet_section_without_copies_or_file_results(): void {
 		$this->scan();
 		$this->assertStringNotContainsString( 'Stylesheet files', $this->html() );
