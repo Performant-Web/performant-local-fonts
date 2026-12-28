@@ -27,7 +27,7 @@ final class HtmlScanner {
 	 *
 	 * @param string $html A page's HTML, or a fragment of it.
 	 *
-	 * @return array<int, array{kind: string, url: string, families: string[], tag_index: int}>
+	 * @return array<int, array{kind: string, url: string, families: string[], tag_index: int, script?: string}>
 	 */
 	public static function scan( string $html ): array {
 		$finds     = array();
@@ -49,7 +49,7 @@ final class HtmlScanner {
 			} elseif ( 'SCRIPT' === $tag ) {
 				$find = self::from_script( $processor );
 				if ( null !== $find ) {
-					$finds[] = self::row( 'webfont-loader', $find, $index );
+					$finds[] = self::row( $find['kind'], $find['url'], $index, null, $find['script'] );
 				}
 			}
 		}
@@ -88,20 +88,45 @@ final class HtmlScanner {
 	}
 
 	/**
-	 * The loader's URL or marker for a script that loads Google's Web Font Loader, or null.
+	 * Kind, URL and script text for a script that loads Web Font Loader, or null.
 	 *
 	 * @param WP_HTML_Tag_Processor $processor Positioned on a SCRIPT tag.
+	 *
+	 * @return array{kind: string, url: string, script: ?string}|null
 	 */
-	private static function from_script( WP_HTML_Tag_Processor $processor ): ?string {
+	private static function from_script( WP_HTML_Tag_Processor $processor ): ?array {
 		$src = $processor->get_attribute( 'src' );
 		if ( is_string( $src ) && '' !== trim( $src ) ) {
 			$path = (string) wp_parse_url( self::absolute( $src ), PHP_URL_PATH );
-			if ( self::LOADER_HOST . '.' . self::LOADER_DOMAIN === self::host( $src ) && false !== stripos( $path, 'webfont' ) ) {
-				return $src;
+			if ( self::LOADER_HOST . '.' . self::LOADER_DOMAIN === self::host( $src ) ) {
+				return false !== stripos( $path, 'webfont' ) ? array(
+					'kind'   => 'webfont-loader',
+					'url'    => $src,
+					'script' => '',
+				) : null;
+			}
+			if ( in_array( strtolower( basename( $path ) ), array( 'webfont.js', 'webfontloader.js' ), true ) ) {
+				return array(
+					'kind'   => 'webfont-loader-other',
+					'url'    => $src,
+					'script' => null,
+				);
 			}
 			return null;
 		}
-		return false !== strpos( (string) $processor->get_modifiable_text(), self::LOADER_CALL ) ? self::LOADER_CALL : null;
+		$text = (string) $processor->get_modifiable_text();
+		if ( 1 === preg_match( '#(?:https?:)?' . substr( WebFontScanner::LOADER_PATTERN, 1, -2 ) . '#i', $text, $m ) ) {
+			$url = $m[0];
+		} elseif ( false !== strpos( $text, self::LOADER_CALL ) || false !== strpos( $text, 'WebFontConfig' ) ) {
+			$url = self::LOADER_CALL;
+		} else {
+			return null;
+		}
+		return array(
+			'kind'   => 'webfont-loader',
+			'url'    => $url,
+			'script' => $text,
+		);
 	}
 
 	/**
@@ -111,20 +136,25 @@ final class HtmlScanner {
 	 * @param string  $url    The URL, or the loader marker.
 	 * @param int     $index  Position of the tag among the page's tags.
 	 * @param ?string $family The @font-face font-family, for a lone file that has no family in its URL.
+	 * @param ?string $script Script text of a Web Font Loader find, for the Scan to read.
 	 *
 	 * @return array{kind: string, url: string, families: string[], tag_index: int}
 	 */
-	private static function row( string $kind, string $url, int $index, ?string $family = null ): array {
+	private static function row( string $kind, string $url, int $index, ?string $family = null, ?string $script = null ): array {
 		$families = null !== $family && 'font-face' === $kind ? array( $family ) : GoogleUrl::families( $url ); // phpcs:ignore PHPCompatibility.Extensions.RemovedExtensions.famRemoved -- A false positive on the method name.
 		if ( 'link' === $kind ) {
 			$url = GoogleUrl::normalise( $url ) ?? $url;
 		}
-		return array(
+		$row = array(
 			'kind'      => $kind,
 			'url'       => $url,
 			'families'  => $families,
 			'tag_index' => $index,
 		);
+		if ( null !== $script ) {
+			$row['script'] = $script;
+		}
+		return $row;
 	}
 
 	/**
