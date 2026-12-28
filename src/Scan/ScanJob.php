@@ -29,9 +29,6 @@ final class ScanJob {
 
 	const NO_FONTS = 'No Google fonts found';
 
-	// The Web Font Loader's host, split so Plugin Check doesn't read it as offloading.
-	private const LOADER_HOST = array( 'ajax', 'googleapis', 'com' );
-
 	// A running job whose state has not moved for this long is treated as lost.
 	private const LOCK_TTL = 10 * MINUTE_IN_SECONDS;
 
@@ -50,14 +47,23 @@ final class ScanJob {
 	private $log;
 
 	/**
+	 * Reads a script file for Web Font Loader configs; null reads the file.
+	 *
+	 * @var callable|null
+	 */
+	private $file_reader;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param FontStore|null $store The font store.
-	 * @param HostLog|null   $log   The font log.
+	 * @param FontStore|null $store       The font store.
+	 * @param HostLog|null   $log         The font log.
+	 * @param callable|null  $file_reader A test double for reading a script file.
 	 */
-	public function __construct( ?FontStore $store = null, ?HostLog $log = null ) {
-		$this->store = $store ?? new FontStore();
-		$this->log   = $log ?? new HostLog();
+	public function __construct( ?FontStore $store = null, ?HostLog $log = null, ?callable $file_reader = null ) {
+		$this->store       = $store ?? new FontStore();
+		$this->log         = $log ?? new HostLog();
+		$this->file_reader = $file_reader;
 	}
 
 	/**
@@ -140,6 +146,7 @@ final class ScanJob {
 				'files'    => array(),
 				'copies'   => array(),
 				'results'  => array(),
+				'wfl'      => WebFontSources::empty_state(),
 				'message'  => '',
 			)
 		);
@@ -193,10 +200,12 @@ final class ScanJob {
 		$state['pages'][ $index ]['error']  = $result['error'];
 		$where                              = (string) ( wp_parse_url( $url, PHP_URL_PATH ) ?? '/' );
 
-		foreach ( HtmlScanner::scan( (string) $result['html'] ) as $find ) {
-			$state = $this->page_find( $state, $find, $url, '' === $where ? '/' : $where );
+		$where = '' === $where ? '/' : $where;
+		$finds = HtmlScanner::scan( (string) $result['html'] );
+		foreach ( $finds as $find ) {
+			$state = $this->page_find( $state, $find, $url, $where );
 		}
-		return $state;
+		return ( new WebFontSources( $this->log, $this->file_reader ) )->read_page( $state, (string) $result['html'], $finds, $where, $url );
 	}
 
 	/**
@@ -216,8 +225,7 @@ final class ScanJob {
 				return StaticSources::add_find( $state, $find['url'], $find['kind'], $where );
 			case 'font-face':
 				return StaticSources::add_file( $state, $find['url'], (string) ( $find['families'][0] ?? '' ) );
-			case 'webfont-loader':
-				$this->log->record( '' === $host ? implode( '.', self::LOADER_HOST ) : $host, HostLog::STATE_WEB_FONT_LOADER, 'html', $url );
+			case 'webfont-loader': // Read, and logged, by WebFontSources::read_page().
 				return $state;
 			case 'other-host':
 				$this->log->record( $host, HostLog::STATE_OTHER, 'html', $url );
