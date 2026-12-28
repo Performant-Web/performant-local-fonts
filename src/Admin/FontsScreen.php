@@ -96,6 +96,7 @@ final class FontsScreen {
 			$this->progress( $scan );
 			$this->scan_notes( $scan, $store );
 			$this->families( $scan, $store );
+			$this->loader_line( $scan, $log );
 			$this->stylesheet_files( $scan, $store, $log );
 			$this->settings( $store );
 			$this->host_log( $log );
@@ -205,8 +206,8 @@ final class FontsScreen {
 	 * @param FontStore           $store The store.
 	 */
 	private function families( array $scan, FontStore $store ): void {
-		// Stylesheet files share the results list under "file:" keys; they have their own table.
-		$results = array_filter( array_keys( $scan['results'] ), static fn( $key ): bool => 0 !== strpos( (string) $key, 'file:' ) );
+		// Stylesheet files share the results list under "file:" keys, and the loader under "loader"; neither is a family.
+		$results = array_filter( array_keys( $scan['results'] ), static fn( $key ): bool => 0 !== strpos( (string) $key, 'file:' ) && 'loader' !== $key );
 		$hashes  = array_unique( array_merge( array_keys( $scan['finds'] ), $results, array_keys( $store->all() ) ) );
 		if ( array() === $hashes ) {
 			return;
@@ -220,6 +221,27 @@ final class FontsScreen {
 			$this->family_row( (string) $hash, $scan, $store );
 		}
 		echo '</tbody></table>';
+	}
+
+	/**
+	 * The Web Font Loader line (F10): nothing when the last Scan found no loader.
+	 *
+	 * @param array<string,mixed> $scan The last Scan.
+	 * @param HostLog             $log  The font host log.
+	 */
+	private function loader_line( array $scan, HostLog $log ): void {
+		$loader = $scan['results']['loader'] ?? null;
+		if ( null === $loader ) {
+			return;
+		}
+		if ( 'stored' === $loader['state'] ) {
+			echo '<p>' . esc_html__( 'Web Font Loader: served locally from your site.', 'performant-local-fonts' ) . '</p>';
+			return;
+		}
+		/* translators: %s: why the Web Font Loader could not be replaced. */
+		$text = sprintf( __( 'Web Font Loader: not replaced. %s', 'performant-local-fonts' ), (string) $loader['cause'] );
+		echo '<p>' . esc_html( $text ) . ' ' . esc_html( $log->fix( HostLog::STATE_WEB_FONT_LOADER ) );
+		echo ' <a href="' . esc_url( $log->learn_more( HostLog::STATE_WEB_FONT_LOADER ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Learn more', 'performant-local-fonts' ) . '</a></p>';
 	}
 
 	/**
@@ -300,7 +322,8 @@ final class FontsScreen {
 		$names  = (array) ( $entry['families'] ?? $result['families'] ?? $scan['finds'][ $hash ]['families'] ?? array() );
 		$from   = array();
 		foreach ( (array) ( $scan['finds'][ $hash ]['sources'] ?? array() ) as $source ) {
-			$from[] = $source['type'] . ': ' . $source['where'];
+			$label  = 'webfont-loader' === $source['type'] ? __( 'Web Font Loader', 'performant-local-fonts' ) : $source['type'];
+			$from[] = $label . ': ' . $source['where'];
 		}
 		$failed = null !== $result && 'failed' === $result['state'];
 		echo '<tr' . ( $failed ? ' class="perffonts-failed"' : '' ) . '><td>' . esc_html( implode( ', ', $names ) ) . '</td><td>' . esc_html( implode( '; ', $from ) ) . '</td><td>';

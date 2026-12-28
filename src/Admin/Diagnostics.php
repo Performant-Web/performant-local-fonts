@@ -83,7 +83,10 @@ final class Diagnostics {
 		if ( 0 < $store->changed_copies() ) {
 			return array( 'notice-warning', HostLog::STATE_CHANGED, __( 'A stylesheet file changed after the last Scan, so its original loads and may ask Google for fonts.', 'performant-local-fonts' ) );
 		}
-		if ( array() !== $failed || array() !== $log->open_rows() ) {
+
+		$loader      = $scan['results']['loader'] ?? null;
+		$loader_open = null !== $loader && 'stored' !== $loader['state'];
+		if ( array() !== $failed || $loader_open || array() !== $log->open_rows() ) {
 			return array( 'notice-warning', __( 'Some fonts not replaced', 'performant-local-fonts' ), __( 'See the table below for each one and what to do.', 'performant-local-fonts' ) );
 		}
 		if ( 'done' === $scan['status'] ) {
@@ -107,6 +110,7 @@ final class Diagnostics {
 			$this->environment(),
 			$this->settings(),
 			$this->scan_fields( $scan, $store, $log ),
+			$this->loader_fields( $scan, $store ),
 			$this->stored_fields( $scan, $store ),
 			$this->log_fields( $log )
 		);
@@ -195,6 +199,26 @@ final class Diagnostics {
 		$state = self::header_state( $scan, $log, $store );
 		$out[] = array( 'Problem', null === $state ? 'none' : $state[1] . ( '' === $state[2] ? '' : ' (' . $state[2] . ')' ) );
 		return $out;
+	}
+
+	/**
+	 * The Web Font Loader's state from the last Scan, with the stored loader's hash when it is served.
+	 *
+	 * @param array<string,mixed>|null $scan  The last Scan.
+	 * @param FontStore                $store The store.
+	 * @return array<int,array{0:string,1:string}>
+	 */
+	private function loader_fields( ?array $scan, FontStore $store ): array {
+		$loader = null === $scan ? null : ( $scan['results']['loader'] ?? null );
+		if ( null === $loader ) {
+			return array( array( 'Web Font Loader', 'none found' ) );
+		}
+		if ( 'stored' !== $loader['state'] ) {
+			return array( array( 'Web Font Loader', 'not replaced (' . (string) $loader['cause'] . ')' ) );
+		}
+		// The loader's URL carries its hash as ?ver=, the same one the map stores.
+		$url = (string) $store->loader_url();
+		return array( array( 'Web Font Loader', preg_match( '/[?&]ver=([0-9a-f]+)/', $url, $m ) ? 'served locally (wfl ' . $m[1] . ')' : 'served locally' ) );
 	}
 
 	/**

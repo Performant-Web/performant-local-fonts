@@ -184,4 +184,59 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->copied_then_changed();
 		$this->assertStringContainsString( 'Copied stylesheet files: 1 (1 changed since the Scan)', ( new Diagnostics() )->text() );
 	}
+
+	/**
+	 * A finished Scan whose Web Font Loader result is the given one, or none.
+	 *
+	 * @param array<string,string>|null $loader The loader's result.
+	 */
+	private function loader_scan( ?array $loader ): void {
+		$results = array();
+		if ( null !== $loader ) {
+			$results['loader'] = $loader;
+		}
+		update_option(
+			ScanJob::OPTION,
+			array(
+				'id'       => 'x',
+				'status'   => 'done',
+				'started'  => 1000,
+				'finished' => 2000,
+				'updated'  => 2000,
+				'step'     => 0,
+				'pages'    => array(),
+				'finds'    => array(),
+				'files'    => array(),
+				'results'  => $results,
+				'message'  => '',
+			),
+			false
+		);
+	}
+
+	public function test_web_font_loader_line_says_served_with_the_loader_hash(): void {
+		$this->loader_scan(
+			array(
+				'state' => 'stored',
+				'cause' => '',
+			)
+		);
+		( new FontStore() )->put_loader( 'window.WebFontConfig = {};' );
+		$this->assertMatchesRegularExpression( '/^Web Font Loader: served locally \(wfl [0-9a-f]{10}\)$/m', ( new Diagnostics() )->text() );
+	}
+
+	public function test_web_font_loader_line_says_not_replaced_with_the_cause(): void {
+		$this->loader_scan(
+			array(
+				'state' => 'failed',
+				'cause' => "Loader is not Google's file",
+			)
+		);
+		$this->assertStringContainsString( "Web Font Loader: not replaced (Loader is not Google's file)", ( new Diagnostics() )->text() );
+	}
+
+	public function test_web_font_loader_line_says_none_found_without_a_loader_result(): void {
+		$this->loader_scan( null );
+		$this->assertStringContainsString( 'Web Font Loader: none found', ( new Diagnostics() )->text() );
+	}
 }

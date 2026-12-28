@@ -474,4 +474,73 @@ class FontsScreenTest extends WP_UnitTestCase {
 		$this->scan();
 		$this->assertStringNotContainsString( 'Stylesheet files', $this->html() );
 	}
+
+	/**
+	 * A Scan that found Open Sans through a Web Font Loader, with the given loader result.
+	 *
+	 * @param string $state The loader's state.
+	 * @param string $cause The loader's cause.
+	 */
+	private function loader_scan( string $state, string $cause = '' ): void {
+		$this->scan(
+			array(
+				'finds'   => array(
+					self::HASH => array(
+						'url'      => 'https://fonts.googleapis.com/css2?family=Open+Sans',
+						'families' => array( 'Open Sans' ),
+						'sources'  => array(
+							array(
+								'type'  => 'webfont-loader',
+								'where' => '/wfl-inline/',
+							),
+						),
+					),
+				),
+				'results' => array(
+					self::HASH => array(
+						'state'    => 'stored',
+						'families' => array( 'Open Sans' ),
+						'cause'    => '',
+					),
+					'loader'   => array(
+						'state' => $state,
+						'cause' => $cause,
+					),
+				),
+			)
+		);
+	}
+
+	public function test_web_font_loader_source_is_named_and_its_line_says_served(): void {
+		$this->loader_scan( 'stored' );
+		( new FontStore() )->put_loader( 'window.WebFontConfig = {};' );
+		$html = $this->html();
+		$this->assertStringContainsString( 'Web Font Loader: /wfl-inline/', $html );
+		$this->assertStringContainsString( 'Web Font Loader: served locally from your site.', $html );
+		$this->assertStringNotContainsString( 'webfont-loader: /wfl-inline/', $html );
+	}
+
+	public function test_failed_web_font_loader_shows_its_cause_and_the_amber_header(): void {
+		$cause = "Loader is not Google's file";
+		$this->loader_scan( 'failed', $cause );
+		$html = $this->html();
+		$this->assertStringContainsString( 'Web Font Loader: not replaced.', $html );
+		$this->assertStringContainsString( esc_html( $cause ), $html );
+		$this->assertStringContainsString( 'Some fonts not replaced', $html );
+		$this->assertStringNotContainsString( 'served locally from your site', $html );
+	}
+
+	public function test_skipped_web_font_loader_counts_toward_the_amber_header(): void {
+		$this->loader_scan( 'skipped', 'Loader added by a script file' );
+		$html = $this->html();
+		$this->assertStringContainsString( 'Web Font Loader: not replaced.', $html );
+		$this->assertStringContainsString( 'Some fonts not replaced', $html );
+	}
+
+	public function test_no_web_font_loader_line_without_a_loader_result(): void {
+		$this->scan();
+		$html = $this->html();
+		$this->assertStringNotContainsString( 'Web Font Loader: served locally from your site', $html );
+		$this->assertStringNotContainsString( 'Web Font Loader: not replaced.', $html );
+	}
 }
