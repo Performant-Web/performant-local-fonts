@@ -30,6 +30,10 @@ add_filter(
 		if ( 'fonts.gstatic.com' === $host ) {
 			return $ok( 'wOF2' . str_repeat( "\0", 60 ), 'font/woff2' );
 		}
+		if ( 'ajax.googleapis.com' === $host && str_contains( (string) $url, '/ajax/libs/webfont/' ) ) {
+			$file = WP_PLUGIN_DIR . '/performant-local-fonts/tests/fixtures/google/webfont.js';
+			return is_readable( $file ) ? $ok( (string) file_get_contents( $file ), 'text/javascript' ) : $preempt; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture.
+		}
 		if ( 'fonts.googleapis.com' === $host ) {
 			$query = (string) wp_parse_url( (string) $url, PHP_URL_QUERY );
 			$name  = 1 === preg_match( '/family=([^&:]+)/', $query, $m ) ? strtolower( str_replace( ' ', '-', urldecode( $m[1] ) ) ) : '';
@@ -125,5 +129,49 @@ add_action(
 		}
 		echo '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:ital@0;1&display=swap">' . "\n"; // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet
 		echo '<style>@import url(https://fonts.googleapis.com/css2?family=Roboto+Mono);</style>' . "\n";
+	}
+);
+
+// SPEC F10: Web Font Loader on two pages, printed only while a spec sets perffonts_fixture_wfl, whatever the theme
+// (the fixture theme prints the same markup itself, so it is skipped here). With perffonts_fixture_wfl_unreadable the
+// inline page's families are a variable, which the Scan can't read.
+add_action(
+	'wp_head',
+	static function () {
+		if ( ! get_option( 'perffonts_fixture_wfl' ) || 'perffonts-fixture' === get_stylesheet() || ! is_page( 'wfl-inline' ) ) {
+			return;
+		}
+		$icons    = plugins_url( 'tests/fixtures/themes/perffonts-fixture/icons.css', WP_PLUGIN_DIR . '/performant-local-fonts/performant-local-fonts.php' );
+		$families = get_option( 'perffonts_fixture_wfl_unreadable' ) ? "var f = ['Open Sans:400,700italic:latin'];\n" : '';
+		$list     = $families ? 'f' : "['Open Sans:400,700italic:latin']";
+		echo "<script>\n" . $families // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixed text.
+			. "WebFontConfig = { google: { families: " . $list . " }, custom: { families: ['Fixture Icons'], urls: ['" . esc_js( $icons ) . "'] } };\n" // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			. "(function(d) { var wf = d.createElement('script'), s = d.scripts[0];\n"
+			. "wf.src = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';\n"
+			. "wf.async = true; s.parentNode.insertBefore(wf, s); })(document);\n"
+			. "</script>\n";
+	}
+);
+
+add_action(
+	'wp_enqueue_scripts',
+	static function () {
+		if ( get_option( 'perffonts_fixture_wfl' ) && 'perffonts-fixture' !== get_stylesheet() && is_page( 'wfl-enqueued' ) ) {
+			$base = WP_PLUGIN_DIR . '/performant-local-fonts/performant-local-fonts.php';
+			wp_enqueue_script( 'fixture-webfont', 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js', array(), null, false ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Google's URL carries no version.
+			wp_enqueue_script( 'fixture-wfl', plugins_url( 'tests/fixtures/themes/perffonts-fixture/wfl.js', $base ), array( 'fixture-webfont' ), '1.0.0', false );
+		}
+	}
+);
+
+add_filter(
+	'perffonts_scan_urls',
+	static function ( $urls ) {
+		if ( get_option( 'perffonts_fixture_wfl' ) ) {
+			$urls   = (array) $urls;
+			$urls[] = home_url( '/wfl-inline/' );
+			$urls[] = home_url( '/wfl-enqueued/' );
+		}
+		return $urls;
 	}
 );

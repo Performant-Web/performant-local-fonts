@@ -153,7 +153,7 @@ class LoaderSwapTest extends WP_UnitTestCase {
 
 		$this->assertStringNotContainsString( 'googleapis', $out );
 		$this->assertStringContainsString( '<script src="' . $ver . '">', str_replace( '&amp;', '&', $out ) );
-		$this->assertStringContainsString( "wf.src = 'https:" . $rel . "';", $out );
+		$this->assertStringContainsString( "wf.src = '" . $ver . "';", $out );
 		$this->assertStringContainsString( "+ ':" . $rel . "';", $out ); // The prefix before the URL is kept.
 		$this->assertStringContainsString( $cfg, $out );
 	}

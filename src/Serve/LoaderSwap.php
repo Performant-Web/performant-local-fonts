@@ -120,9 +120,17 @@ final class LoaderSwap {
 	 */
 	private function swap_text( string $text, string $local ): string {
 		$relative = (string) preg_replace( '#^https?:#i', '', $local );
+		// The scheme before the URL is part of the match, so an http site is not left with an https URL.
+		$pattern = '#(?:https?:)?' . substr( WebFontScanner::LOADER_PATTERN, 1 );
 		return (string) preg_replace_callback(
-			WebFontScanner::LOADER_PATTERN,
-			static fn( array $m ): string => self::is_google_1x_loader( 'https:' . $m[0] ) ? $relative : $m[0],
+			$pattern,
+			static function ( array $m ) use ( $local, $relative ): string {
+				$at = strpos( $m[0], '//' );
+				if ( ! self::is_google_1x_loader( 'https:' . substr( $m[0], (int) $at ) ) ) {
+					return $m[0];
+				}
+				return 0 === $at ? $relative : $local;
+			},
 			$text
 		);
 	}
