@@ -240,4 +240,65 @@ class FontStoreTest extends \WP_UnitTestCase {
 		$this->assertSame( array( 'files' ), $this->leftovers() );
 		$this->assertSame( array(), glob( Lifecycle::folder() . '/files/*/' ) );
 	}
+
+	public function test_loader_url_is_null_without_wfl_and_costs_no_query(): void {
+		wp_load_alloptions();
+		$queries = get_num_queries();
+
+		$this->assertNull( $this->store->loader_url() );
+		$this->assertSame( $queries, get_num_queries() );
+	}
+
+	public function test_put_loader_stores_the_file_and_sets_wfl(): void {
+		$this->assertTrue( $this->store->put_loader( 'console.log(1);' ) );
+
+		$ver = substr( hash( 'sha256', 'console.log(1);' ), 0, 10 );
+		$this->assertSame( 'console.log(1);', $this->read( Lifecycle::folder() . '/webfont/webfont.js' ) );
+		$this->assertFileExists( Lifecycle::folder() . '/webfont/index.php' );
+		$this->assertSame( $ver, get_option( FontStore::OPTION )[ FontStore::LOADER ] );
+		$this->assertSame( wp_upload_dir()['baseurl'] . '/performant-local-fonts/webfont/webfont.js?ver=' . $ver, $this->store->loader_url() );
+		$this->assertSame( array( 'webfont' ), $this->leftovers() );
+	}
+
+	public function test_all_and_has_families_leave_out_wfl(): void {
+		$this->store->put_loader( 'x' );
+
+		$this->assertSame( array(), $this->store->all() );
+		$this->assertFalse( $this->store->has_families() );
+	}
+
+	public function test_put_loader_failing_sets_nothing(): void {
+		$blocker = wp_tempnam( 'perffonts' );
+		$filter  = static function ( $dirs ) use ( $blocker ) {
+			$dirs['basedir'] = $blocker; // A file, so no folder can be made under it.
+			return $dirs;
+		};
+		add_filter( 'upload_dir', $filter );
+
+		$this->assertFalse( $this->store->put_loader( 'x' ) );
+		remove_filter( 'upload_dir', $filter );
+		wp_delete_file( $blocker );
+		$this->assertArrayNotHasKey( FontStore::LOADER, get_option( FontStore::OPTION, array() ) );
+	}
+
+	public function test_delete_loader_removes_the_file_and_the_key(): void {
+		$this->store->put_family( self::URL, 'css', array(), array( 'Inter' ) );
+		$this->store->put_loader( 'x' );
+
+		$this->store->delete_loader();
+
+		$this->assertDirectoryDoesNotExist( Lifecycle::folder() . '/webfont' );
+		$this->assertArrayNotHasKey( FontStore::LOADER, get_option( FontStore::OPTION ) );
+		$this->assertNull( $this->store->loader_url() );
+		$this->assertCount( 1, $this->store->all() );
+	}
+
+	public function test_delete_all_leaves_no_webfont_folder(): void {
+		$this->store->put_loader( 'x' );
+
+		$this->store->delete_all();
+
+		$this->assertSame( array(), $this->leftovers() );
+		$this->assertNull( $this->store->loader_url() );
+	}
 }

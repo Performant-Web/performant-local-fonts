@@ -56,6 +56,14 @@ class GoogleFontsStubTest extends WP_UnitTestCase {
 		$this->assertCount( 7, $m[0] );
 	}
 
+	public function test_loader_url_serves_the_fixture_and_is_counted() {
+		$res = wp_remote_get( 'https://ajax.googleapis.com/ajax/libs/webfont/1.6/webfont.js' );
+
+		$this->assertSame( 200, wp_remote_retrieve_response_code( $res ) );
+		$this->assertStringStartsWith( '/* Web Font Loader v1.6.26', wp_remote_retrieve_body( $res ) );
+		$this->assertSame( 1, $this->stub->loader_requests() );
+	}
+
 	public function test_gstatic_serves_a_woff2_stub() {
 		$res = wp_remote_get( 'https://fonts.gstatic.com/s/inter/v18/inter-400-latin.woff2' );
 		$this->assertSame( 'wOF2', substr( wp_remote_retrieve_body( $res ), 0, 4 ) );

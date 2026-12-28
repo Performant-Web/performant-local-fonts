@@ -26,6 +26,13 @@ final class FontStore {
 	const FILES = 'files';
 
 	/**
+	 * The map key for the stored Web Font Loader's version hash, and its folder (v0.3, SPEC F10).
+	 */
+	const LOADER = 'wfl';
+
+	private const LOADER_DIR = 'webfont';
+
+	/**
 	 * The most the autoloaded map and settings may take, in bytes (SPEC §10), with 10 families stored.
 	 */
 	const AUTOLOAD_BUDGET = 3072;
@@ -133,7 +140,7 @@ final class FontStore {
 	 */
 	public function has_families(): bool {
 		$map = $this->autoloaded_map();
-		unset( $map[ self::FILES ] );
+		unset( $map[ self::FILES ], $map[ self::LOADER ] );
 		return array() !== $map;
 	}
 
@@ -202,7 +209,7 @@ final class FontStore {
 	 */
 	public function all(): array {
 		$map = $this->map();
-		unset( $map[ self::FILES ] );
+		unset( $map[ self::FILES ], $map[ self::LOADER ] );
 		ksort( $map );
 		return $map;
 	}
@@ -248,6 +255,55 @@ final class FontStore {
 		);
 		update_option( self::OPTION, $map, true );
 		return true;
+	}
+
+	/**
+	 * Stores the local Web Font Loader, all or nothing, then sets its version in the map (SPEC F10).
+	 *
+	 * @param string $js The config step, the library and the wrapper.
+	 */
+	public function put_loader( string $js ): bool {
+		if ( ! $this->writable() ) {
+			return false;
+		}
+		$root = Lifecycle::folder();
+		$tmp  = $root . '/' . self::LOADER_DIR . '.tmp-' . wp_generate_password( 8, false );
+		$fs   = $this->filesystem();
+
+		$written = wp_mkdir_p( $tmp )
+			&& $fs->put_contents( $tmp . '/webfont.js', $js )
+			&& $fs->put_contents( $tmp . '/index.php', self::SILENCE );
+		if ( ! $written || ! $this->swap( $tmp, $root . '/' . self::LOADER_DIR ) ) {
+			$fs->delete( $tmp, true );
+			return false;
+		}
+
+		$map                 = $this->map();
+		$map[ self::LOADER ] = substr( hash( 'sha256', $js ), 0, 10 );
+		update_option( self::OPTION, $map, true );
+		return true;
+	}
+
+	/**
+	 * The local loader's URL with ?ver=, else null. Reads only the autoloaded map, as a visitor's page may ask.
+	 */
+	public function loader_url(): ?string {
+		$ver = $this->autoloaded_map()[ self::LOADER ] ?? null;
+		if ( ! is_string( $ver ) || '' === $ver ) {
+			return null;
+		}
+		$uploads = wp_upload_dir();
+		return $uploads['baseurl'] . '/' . Lifecycle::FOLDER_NAME . '/' . self::LOADER_DIR . '/webfont.js?ver=' . $ver;
+	}
+
+	/**
+	 * Removes the local loader and its map key.
+	 */
+	public function delete_loader(): void {
+		$this->filesystem()->delete( Lifecycle::folder() . '/' . self::LOADER_DIR, true );
+		$map = $this->map();
+		unset( $map[ self::LOADER ] );
+		update_option( self::OPTION, $map, true );
 	}
 
 	/**
@@ -464,6 +520,8 @@ final class FontStore {
 
 	/**
 	 * The stored map, always an array.
+	 *
+	 * Its LOADER key holds a string, read only through autoloaded_map().
 	 *
 	 * @return array<string,array<string,mixed>>
 	 */
