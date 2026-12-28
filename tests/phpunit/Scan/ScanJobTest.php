@@ -40,6 +40,13 @@ class ScanJobTest extends WP_UnitTestCase {
 	private $page = self::FIXTURE_HTML;
 
 	/**
+	 * Page HTML by path, over $page.
+	 *
+	 * @var array<string, string>
+	 */
+	private $pages = array();
+
+	/**
 	 * The Google stand-in.
 	 *
 	 * @var GoogleFontsStub
@@ -90,9 +97,11 @@ class ScanJobTest extends WP_UnitTestCase {
 		if ( is_wp_error( $this->page ) ) {
 			return $this->page;
 		}
+		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
+		$body = $this->pages[ $path ] ?? $this->page;
 		return array(
 			'headers'  => array(),
-			'body'     => $this->page,
+			'body'     => $body,
 			'response' => array(
 				'code'    => 200,
 				'message' => 'OK',
@@ -506,5 +515,133 @@ class ScanJobTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $state['copies'] );
 		$this->assertSame( array(), ( new FontStore() )->copies() );
 		$this->assertSame( array( 'Inter', 'Lora', 'Roboto Mono' ), $this->stored_families() );
+	}
+
+	// phpcs:disable WordPress.WP.EnqueuedResources -- Page HTML for the loopback stub.
+
+	const LOADER_URL = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';
+
+	private function wfl_scan( array $pages, ?callable $reader = null ): array {
+		$this->pages = $pages;
+		add_filter(
+			'perffonts_scan_urls',
+			static fn() => array_map( 'home_url', array_keys( $pages ) )
+		);
+		return ( new ScanJob( null, null, $reader ) )->run_all();
+	}
+
+	private function inline_page( string $call, string $loader = self::LOADER_URL ): string {
+		return '<html><head><script>' . $call . " wf.src = '" . $loader . "';</script></head></html>";
+	}
+
+	private function script_file( string $name, string $text ): string {
+		$path = WP_CONTENT_DIR . '/' . $name;
+		file_put_contents( $path, $text ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Test file.
+		$this->files[] = $path;
+		return content_url( '/' . $name );
+	}
+
+	private function blocked_rows(): array {
+		return array_column( $this->rows_with_state( HostLog::STATE_WEB_FONT_LOADER ), 'source' );
+	}
+
+	public function test_the_two_f10_pages_find_and_store_open_sans_and_merriweather() {
+		$call  = "WebFontConfig = { google: { families: ['Open Sans:400,700italic:latin'] }, custom: { families: ['Fixture Icons'], urls: ['/icons.css'] } };";
+		$src   = $this->script_file( 'perffonts-wfl-test.js', "WebFont.load({ google: { families: ['Merriweather:400'] }, typekit: { id: 'abc1234' } });" );
+		$state = $this->wfl_scan(
+			array(
+				'/wfl-inline/'   => $this->inline_page( $call ),
+				'/wfl-enqueued/' => '<html><head><script src="' . self::LOADER_URL . '"></script><script src="' . $src . '"></script></head></html>',
+			)
+		);
+		$this->remove_css_files();
+
+		$this->assertSame( array( 'Merriweather', 'Open Sans' ), $this->stored_families() );
+		$where = array();
+		foreach ( $state['finds'] as $find ) {
+			foreach ( $find['sources'] as $source ) {
+				$where[ $find['families'][0] ] = $source;
+			}
+		}
+		$this->assertSame(
+			array(
+				'type'  => 'webfont-loader',
+				'where' => '/wfl-inline/',
+			),
+			$where['Open Sans']
+		);
+		$this->assertSame( 'webfont-loader', $where['Merriweather']['type'] );
+		$this->assertSame( 'perffonts-wfl-test.js', $where['Merriweather']['where'] );
+		$this->assertCount( 2, $state['wfl']['entries'] );
+		$this->assertSame( array(), $state['wfl']['blocked'] );
+		$this->assertTrue( $state['wfl']['seen'] );
+	}
+
+	public function test_a_variable_gives_its_cause_and_a_log_row_with_the_page() {
+		$state = $this->wfl_scan( array( '/wfl-inline/' => $this->inline_page( 'var f = ["Open Sans"]; WebFont.load({ google: { families: f } });' ) ) );
+
+		$this->assertSame( array( 'Families are a variable' ), $state['wfl']['blocked'] );
+		$this->assertSame( array( '/wfl-inline/ (Families are a variable)' ), $this->blocked_rows() );
+	}
+
+	public function test_a_loader_that_is_not_googles_is_blocked() {
+		$this->wfl_scan( array( '/a/' => '<html><head><script src="' . content_url( '/themes/x/webfont.js' ) . '"></script></head></html>' ) );
+
+		$this->assertSame( array( "/a/ (Loader is not Google's file)" ), $this->blocked_rows() );
+	}
+
+	public function test_a_script_file_that_adds_the_loader_is_blocked() {
+		$src   = $this->script_file( 'perffonts-wfl-loads.js', "wf.src = '" . self::LOADER_URL . "';" );
+		$state = $this->wfl_scan( array( '/a/' => '<html><head><script src="' . self::LOADER_URL . '"></script><script src="' . $src . '"></script></head></html>' ) );
+		$this->remove_css_files();
+
+		$this->assertSame( array( 'Loader added by a script file' ), $state['wfl']['blocked'] );
+		$this->assertSame( array( 'perffonts-wfl-loads.js (Loader added by a script file)' ), $this->blocked_rows() );
+	}
+
+	public function test_an_old_loader_version_is_blocked() {
+		$state = $this->wfl_scan( array( '/a/' => '<html><head><script src="https://ajax.googleapis.com/ajax/libs/webfont/0.5/webfont.js"></script></head></html>' ) );
+
+		$this->assertSame( array( 'Loader version 0.5 not replaced' ), $state['wfl']['blocked'] );
+	}
+
+	public function test_a_config_with_no_loader_on_the_page_is_blocked() {
+		$state = $this->wfl_scan( array( '/a/' => '<html><head><script>WebFontConfig = { google: { families: ["Lora"] } };</script></head></html>' ) );
+
+		$this->assertSame( array( 'Loader not found on the page' ), $state['wfl']['blocked'] );
+	}
+
+	public function test_at_most_twenty_script_files_are_read_per_scan() {
+		$tags = '<script src="' . self::LOADER_URL . '"></script>';
+		for ( $i = 0; $i < 25; $i++ ) {
+			$tags .= '<script src="' . $this->script_file( "perffonts-wfl-$i.js", '// none' ) . '"></script>';
+		}
+		$reads = 0;
+		$this->wfl_scan(
+			array( '/a/' => '<html><head>' . $tags . '</head></html>' ),
+			static function ( string $path ) use ( &$reads ) {
+				++$reads;
+				return file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Test file.
+			}
+		);
+		$this->remove_css_files();
+
+		$this->assertSame( 20, $reads );
+	}
+
+	public function test_a_page_with_no_web_font_loader_reads_no_script_file() {
+		$src   = $this->script_file( 'perffonts-wfl-plain.js', '// none' );
+		$reads = 0;
+		$state = $this->wfl_scan(
+			array( '/a/' => '<html><head><script src="' . $src . '"></script></head></html>' ),
+			static function () use ( &$reads ) {
+				++$reads;
+				return '';
+			}
+		);
+		$this->remove_css_files();
+
+		$this->assertSame( 0, $reads );
+		$this->assertFalse( $state['wfl']['seen'] );
 	}
 }
