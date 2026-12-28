@@ -34,8 +34,16 @@ class CommandTest extends WP_UnitTestCase {
 	 */
 	private $stub;
 
+	/**
+	 * The HTML every page answers with.
+	 *
+	 * @var string
+	 */
+	private $page = self::PAGE;
+
 	public function set_up() {
 		parent::set_up();
+		$this->page = self::PAGE;
 		( new FontStore() )->delete_all();
 		delete_option( ScanJob::OPTION );
 		delete_option( HostLog::OPTION );
@@ -78,7 +86,7 @@ class CommandTest extends WP_UnitTestCase {
 		}
 		return array(
 			'headers'  => array(),
-			'body'     => self::PAGE,
+			'body'     => $this->page,
 			'response' => array(
 				'code'    => 200,
 				'message' => 'OK',
@@ -162,6 +170,48 @@ class CommandTest extends WP_UnitTestCase {
 		$this->assertNull( $command->halted );
 		$this->assertMatchesRegularExpression( '/^\S+: copied$/m', $out );
 		$this->assertMatchesRegularExpression( '/^\S+: not copied \(Only 1 stylesheet file is copied: not copied\)$/m', $out );
+	}
+
+	private const LOADER_URL = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';
+
+	private function use_loader_page(): void {
+		$this->page = '<html><head><script>WebFontConfig = { google: { families: ["Open Sans:400"] } }; wf.src = "' . self::LOADER_URL . '";</script></head></html>';
+	}
+
+	public function test_scan_prints_the_loader_served_and_status_prints_its_line() {
+		$this->use_loader_page();
+		$command = $this->scan();
+
+		$this->assertNull( $command->halted );
+		$this->assertContains( 'Web Font Loader: served locally', $command->lines );
+		$status = new CommandDouble();
+		$status->status();
+		$this->assertMatchesRegularExpression( '/^Web Font Loader: served locally \(webfont\/webfont\.js, \S+ \S+\)$/m', implode( "\n", $status->lines ) );
+	}
+
+	public function test_a_loader_not_built_prints_not_replaced_and_still_exits_0() {
+		$this->use_loader_page();
+		$command = $this->scan( array( self::LOADER_URL => array( 'body' => 'alert(1)' ) ) );
+
+		$this->assertNull( $command->halted );
+		$this->assertContains( "Web Font Loader: not replaced (Loader doesn't match the pinned version)", $command->lines );
+	}
+
+	public function test_a_scan_with_no_loader_prints_no_loader_line() {
+		$command = $this->scan();
+
+		$this->assertSame( array(), preg_grep( '/^Web Font Loader/', $command->lines ) );
+	}
+
+	public function test_clear_leaves_no_loader_file_and_no_wfl_key() {
+		$this->use_loader_page();
+		$this->scan();
+		$this->assertNotNull( ( new FontStore() )->loader_url() );
+
+		( new CommandDouble() )->clear( array(), array( 'yes' => true ) );
+
+		$this->assertFileDoesNotExist( Lifecycle::folder() . '/webfont/webfont.js' );
+		$this->assertArrayNotHasKey( 'wfl', (array) get_option( FontStore::OPTION, array() ) );
 	}
 
 	public function test_status_shows_current_then_changed_since_the_scan() {

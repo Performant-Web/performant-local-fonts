@@ -279,7 +279,7 @@ class ScanJobTest extends WP_UnitTestCase {
 
 		$loader = $this->rows_with_state( HostLog::STATE_WEB_FONT_LOADER );
 		$other  = $this->rows_with_state( HostLog::STATE_OTHER );
-		$this->assertCount( 1, $loader );
+		$this->assertCount( 2, $loader ); // The page's row, and the loader step's own.
 		$this->assertSame( 'ajax.googleapis.com', $loader[0]['host'] );
 		$this->assertCount( 1, $other );
 		$this->assertSame( 'use.typekit.net', $other[0]['host'] );
@@ -436,7 +436,7 @@ class ScanJobTest extends WP_UnitTestCase {
 			}
 		}
 		$this->assertCount( 4, $families );
-		$this->assertSame( $copied_at, $job->status()['step'] );
+		$this->assertSame( $copied_at + 1, $job->status()['step'] ); // Only the loader step follows.
 		$this->assertSame( 'done', $job->status()['status'] );
 	}
 
@@ -542,7 +542,8 @@ class ScanJobTest extends WP_UnitTestCase {
 	}
 
 	private function blocked_rows(): array {
-		return array_column( $this->rows_with_state( HostLog::STATE_WEB_FONT_LOADER ), 'source' );
+		// The loader step's own row (source "Web Font Loader (cause)") is asserted apart.
+		return array_values( array_filter( array_column( $this->rows_with_state( HostLog::STATE_WEB_FONT_LOADER ), 'source' ), static fn( string $s ): bool => ! str_starts_with( $s, 'Web Font Loader (' ) ) );
 	}
 
 	public function test_the_two_f10_pages_find_and_store_open_sans_and_merriweather() {
@@ -643,5 +644,80 @@ class ScanJobTest extends WP_UnitTestCase {
 
 		$this->assertSame( 0, $reads );
 		$this->assertFalse( $state['wfl']['seen'] );
+	}
+
+	private const WFL_CALL = "WebFontConfig = { google: { families: ['Open Sans:400,700italic:latin'] } };";
+
+	private function loader_rows( string $state ): array {
+		return array_values( array_filter( array_column( $this->rows_with_state( $state ), 'source' ), static fn( string $s ): bool => str_starts_with( $s, 'Web Font Loader' ) ) );
+	}
+
+	public function test_the_scan_builds_the_local_loader_and_logs_it_served() {
+		$state = $this->wfl_scan( array( '/a/' => $this->inline_page( self::WFL_CALL ) ) );
+
+		$this->assertNotNull( ( new FontStore() )->loader_url() );
+		$this->assertSame( 1, $this->stub->loader_requests() );
+		$this->assertSame(
+			array(
+				'state' => 'stored',
+				'cause' => '',
+			),
+			$state['results']['loader']
+		);
+		$this->assertSame( array( 'Web Font Loader' ), $this->loader_rows( HostLog::STATE_SERVED ) );
+	}
+
+	public function test_a_family_not_stored_means_no_loader_and_the_others_stay() {
+		$this->stub->uninstall();
+		$this->stub = GoogleFontsStub::install( array( (string) GoogleUrl::normalise( 'https://fonts.googleapis.com/css?family=Merriweather:400' ) => array( 'status' => 404 ) ) );
+		$state      = $this->wfl_scan(
+			array(
+				'/a/' => $this->inline_page( self::WFL_CALL ),
+				'/b/' => $this->inline_page( "WebFontConfig = { google: { families: ['Merriweather:400'] } };" ),
+			)
+		);
+
+		$this->assertNull( ( new FontStore() )->loader_url() );
+		$this->assertSame( 'failed', $state['results']['loader']['state'] );
+		$this->assertSame( array( 'Web Font Loader (Font not stored: Merriweather:400)' ), $this->loader_rows( HostLog::STATE_WEB_FONT_LOADER ) );
+		$this->assertContains( 'Open Sans', $this->stored_families() );
+	}
+
+	public function test_a_loader_failing_the_hash_check_is_not_stored_and_the_cause_is_logged() {
+		$this->stub->uninstall();
+		$this->stub = GoogleFontsStub::install( array( self::LOADER_URL => array( 'body' => 'alert(1)' ) ) );
+		$state      = $this->wfl_scan( array( '/a/' => $this->inline_page( self::WFL_CALL ) ) );
+
+		$this->assertNull( ( new FontStore() )->loader_url() );
+		$this->assertSame( array( "Web Font Loader (Loader doesn't match the pinned version)" ), $this->loader_rows( HostLog::STATE_WEB_FONT_LOADER ) );
+		$this->assertSame( 'failed', $state['results']['loader']['state'] );
+	}
+
+	public function test_a_blocked_scan_after_a_good_one_deletes_the_loader() {
+		$this->wfl_scan( array( '/a/' => $this->inline_page( self::WFL_CALL ) ) );
+		$this->assertNotNull( ( new FontStore() )->loader_url() );
+
+		$state = $this->wfl_scan( array( '/a/' => $this->inline_page( 'var f = ["Open Sans"]; WebFont.load({ google: { families: f } });' ) ) );
+
+		$this->assertNull( ( new FontStore() )->loader_url() );
+		$this->assertSame( 'skipped', $state['results']['loader']['state'] );
+	}
+
+	public function test_a_scan_with_no_web_font_loader_makes_no_loader_request_and_clears_an_old_one() {
+		( new FontStore() )->put_loader( 'x' );
+		$state = $this->wfl_scan( array( '/a/' => '<html><head></head></html>' ) );
+
+		$this->assertSame( 0, $this->stub->loader_requests() );
+		$this->assertNull( ( new FontStore() )->loader_url() );
+		$this->assertArrayNotHasKey( 'loader', $state['results'] );
+	}
+
+	public function test_the_loader_is_a_step_of_its_own_after_the_last_family() {
+		$this->wfl_scan( array( '/a/' => $this->inline_page( self::WFL_CALL ) ) );
+		$job   = new ScanJob();
+		$state = $job->status();
+		$this->assertSame( 'done', $state['status'] );
+		// Step 0, one page, one stylesheet, the loader, then finish.
+		$this->assertSame( 4, $state['step'] );
 	}
 }

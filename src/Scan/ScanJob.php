@@ -178,6 +178,12 @@ final class ScanJob {
 			if ( 'running' !== $state['status'] ) {
 				return $state;
 			}
+		} elseif ( $step - $lone - count( (array) ( $state['copies'] ?? array() ) ) - 1 < 1 ) {
+			$state = ( new WebFontSources( $this->log, $this->file_reader ) )->build_loader( $state, $this->store );
+			if ( ! $this->store->writable() && ( $state['results']['loader']['state'] ?? '' ) === 'failed' ) {
+				$state['message'] = "Can't write to wp-content/uploads/performant-local-fonts";
+				return $this->finish( $state, true );
+			}
 		} else {
 			return $this->finish( $state );
 		}
