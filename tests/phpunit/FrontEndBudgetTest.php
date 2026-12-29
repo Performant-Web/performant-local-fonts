@@ -14,6 +14,7 @@ use Performant\LocalFonts\Fetch\FileCopier;
 use Performant\LocalFonts\Log\HostLog;
 use Performant\LocalFonts\Serve\FileSwap;
 use Performant\LocalFonts\Serve\HtmlSwap;
+use Performant\LocalFonts\Serve\LoaderSwap;
 use Performant\LocalFonts\Serve\Preload;
 use Performant\LocalFonts\Serve\StyleSwap;
 use Performant\LocalFonts\Store\FontStore;
@@ -80,6 +81,20 @@ class FrontEndBudgetTest extends WP_UnitTestCase {
 	 */
 	private $writes = array();
 
+	/**
+	 * The Web Font Loader swap, shared by the plugin's HTML buffer and its script_loader_src hook (SPEC F10).
+	 *
+	 * @var LoaderSwap
+	 */
+	private $loader;
+
+	/**
+	 * Outbound HTTP requests the page tried to make, counted before they are refused.
+	 *
+	 * @var int
+	 */
+	private $http_calls = 0;
+
 	public function set_up() {
 		parent::set_up();
 		switch_theme( 'perffonts-fixture' );
@@ -94,7 +109,8 @@ class FrontEndBudgetTest extends WP_UnitTestCase {
 
 		$this->styles         = new StyleSwap( $this->store );
 		$this->preload        = new Preload( $this->store );
-		$this->swap           = new HtmlSwap( $this->store, new HostLog(), $this->preload );
+		$this->loader         = new LoaderSwap( $this->store );
+		$this->swap           = new HtmlSwap( $this->store, new HostLog(), $this->preload, $this->loader );
 		$this->file_swap      = $this->counting_swap();
 		$this->enqueue_legacy = false;
 		$this->preload->save( array_slice( array_column( $this->preload->options(), 'id' ), 0, 2 ) );
@@ -105,6 +121,9 @@ class FrontEndBudgetTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		remove_all_filters( 'style_loader_src' );
+		remove_all_filters( 'pre_http_request' );
+		delete_option( 'perffonts_fixture_wfl' );
+		$this->store->delete_loader();
 		$path = WP_CONTENT_DIR . '/' . self::LEGACY;
 		if ( file_exists( $path ) ) {
 			unlink( $path );
@@ -155,6 +174,7 @@ class FrontEndBudgetTest extends WP_UnitTestCase {
 		$this->styles->register();
 		$this->preload->register();
 		$this->file_swap->register();
+		$this->loader->register();
 	}
 
 	/**
@@ -177,10 +197,14 @@ class FrontEndBudgetTest extends WP_UnitTestCase {
 	 */
 	private function page( bool $plugin ): string {
 		// A fresh style queue per request, so each render prints the enqueued styles again.
-		$styles        = wp_styles();
-		$styles->queue = array();
-		$styles->to_do = array();
-		$styles->done  = array();
+		$styles         = wp_styles();
+		$styles->queue  = array();
+		$styles->to_do  = array();
+		$styles->done   = array();
+		$scripts        = wp_scripts();
+		$scripts->queue = array();
+		$scripts->to_do = array();
+		$scripts->done  = array();
 		ob_start();
 		if ( $plugin ) {
 			$this->swap->start();
@@ -225,6 +249,66 @@ class FrontEndBudgetTest extends WP_UnitTestCase {
 		$this->assertSame( substr_count( $without['html'], '<script' ), substr_count( $with['html'], '<script' ), 'The plugin adds a script.' );
 		$this->assertStringNotContainsString( 'fonts.googleapis.com', $with['html'] );
 		$this->assertSame( array(), $with['writes'], 'A page with only stored fonts writes an option.' );
+	}
+
+	/**
+	 * Stores the local loader and makes one of the fixture's Web Font Loader pages the queried page (SPEC F10).
+	 *
+	 * @param string $slug The fixture page's slug: wfl-inline or wfl-enqueued.
+	 */
+	private function use_wfl_page( string $slug ): void {
+		// The fixture's callbacks are removed after each test, so this test adds them back (SPEC F10).
+		require dirname( __DIR__ ) . '/fixtures/themes/perffonts-fixture/functions.php'; // phpcs:ignore WordPress.WP.AlternativeFunctions -- The fixture theme's own file.
+		$id = self::factory()->post->create(
+			array(
+				'post_type' => 'page',
+				'post_name' => $slug,
+			)
+		);
+		$this->go_to( get_permalink( $id ) );
+		update_option( 'perffonts_fixture_wfl', 1 );
+		$this->assertTrue( $this->store->put_loader( 'window.WebFont = {};' ) );
+	}
+
+	/**
+	 * Refuses every outbound request and counts it, so a test sees one without reaching the network.
+	 */
+	private function count_outbound_requests(): void {
+		add_filter(
+			'pre_http_request',
+			function () {
+				++$this->http_calls;
+				return new \WP_Error( 'perffonts_test', 'No outbound request in this test.' );
+			}
+		);
+	}
+
+	/**
+	 * With the loader set, the page has the same queries and scripts as without the plugin, and no request leaves it.
+	 */
+	private function assert_wfl_page_costs_nothing(): void {
+		$without = $this->measure( false );
+
+		$this->enable();
+		$this->count_outbound_requests();
+		$with = $this->measure( true );
+
+		$this->assertSame( $without['queries'], $with['queries'], 'The Web Font Loader page adds queries.' );
+		$this->assertSame( substr_count( $without['html'], '<script' ), substr_count( $with['html'], '<script' ), 'The Web Font Loader page adds a script.' );
+		$this->assertSame( 0, $this->http_calls, 'The Web Font Loader page makes an outbound request.' );
+		$this->assertStringContainsString( 'webfont/webfont.js', $with['html'], 'The page does not load the local loader.' );
+		// WordPress prints a dns-prefetch hint for an enqueued script's host; a hint is not a request, so only the loader's path is checked.
+		$this->assertStringNotContainsString( 'ajax.googleapis.com/ajax/libs/webfont', $with['html'], 'The page still prints Google\'s loader.' );
+	}
+
+	public function test_an_inline_web_font_loader_page_adds_no_queries_no_script_and_no_request() {
+		$this->use_wfl_page( 'wfl-inline' );
+		$this->assert_wfl_page_costs_nothing();
+	}
+
+	public function test_an_enqueued_web_font_loader_page_adds_no_queries_no_script_and_no_request() {
+		$this->use_wfl_page( 'wfl-enqueued' );
+		$this->assert_wfl_page_costs_nothing();
 	}
 
 	public function test_a_host_already_in_the_log_costs_no_option_write() {

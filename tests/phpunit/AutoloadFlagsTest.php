@@ -80,6 +80,7 @@ class AutoloadFlagsTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		$this->store->delete_loader();
 		$this->store->delete_all();
 		delete_option( Preload::OPTION );
 		delete_option( ScanJob::OPTION );
@@ -107,6 +108,19 @@ class AutoloadFlagsTest extends WP_UnitTestCase {
 		$bytes = $this->store->autoload_bytes();
 
 		$this->assertLessThanOrEqual( FontStore::AUTOLOAD_BUDGET, $bytes, "Autoloaded map and settings take $bytes bytes with 10 families and " . FileCopier::MAX_COPIES . ' copies; the budget is ' . FontStore::AUTOLOAD_BUDGET . '.' );
+	}
+
+	/**
+	 * The autoloaded map with the Web Font Loader's wfl key still fits the budget (SPEC §10 v0.3, §15.11).
+	 *
+	 * The key is a 10-character hash; the loader file and its family table are not autoloaded.
+	 */
+	public function test_map_with_the_web_font_loader_key_fits_the_autoload_budget() {
+		$this->assertTrue( $this->store->put_loader( 'window.WebFont = {};' ) );
+
+		$bytes = $this->store->autoload_bytes();
+
+		$this->assertLessThanOrEqual( FontStore::AUTOLOAD_BUDGET, $bytes, "Autoloaded map, settings and wfl key take $bytes bytes with 10 families and " . FileCopier::MAX_COPIES . ' copy; the budget is ' . FontStore::AUTOLOAD_BUDGET . '.' );
 	}
 
 	/**
