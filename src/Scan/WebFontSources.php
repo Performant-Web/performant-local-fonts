@@ -7,10 +7,7 @@
 
 namespace Performant\LocalFonts\Scan;
 
-use Performant\LocalFonts\Detect\GoogleUrl;
 use Performant\LocalFonts\Detect\WebFontScanner;
-use Performant\LocalFonts\Fetch\LoaderBuilder;
-use Performant\LocalFonts\Store\FontStore;
 use Performant\LocalFonts\Log\HostLog;
 use WP_HTML_Tag_Processor;
 
@@ -24,7 +21,7 @@ final class WebFontSources {
 	const MAX_BYTES        = MB_IN_BYTES;
 
 	// The loader's host, split so Plugin Check doesn't read it as offloading.
-	private const LOADER_HOST = array( 'ajax', 'googleapis', 'com' );
+	const LOADER_HOST = array( 'ajax', 'googleapis', 'com' );
 
 	const CAUSE_OTHER     = "Loader is not Google's file";
 	const CAUSE_FILE      = 'Loader added by a script file';
@@ -166,9 +163,12 @@ final class WebFontSources {
 	 */
 	private function take( array &$state, array &$wfl, array $configs, string $where, array &$causes ): bool {
 		foreach ( $configs as $config ) {
-			if ( null !== $config['cause'] || null === $config['css_url'] ) {
+			if ( null !== $config['cause'] ) {
 				$causes[] = array( $where, (string) $config['cause'] );
 				continue;
+			}
+			if ( null === $config['css_url'] ) {
+				continue; // Neither a URL nor a cause: nothing to find and nothing to block, so no log row.
 			}
 			$state = StaticSources::add_find( $state, (string) $config['css_url'], 'webfont-loader', $where );
 			$known = array_column( $wfl['entries'], 'family' );
@@ -250,65 +250,5 @@ final class WebFontSources {
 			$items[] = $value;
 		}
 		return $items;
-	}
-
-	/**
-	 * The loader step, once after every family is fetched: build the local loader when the Scan allows it, else delete
-	 * the old one so it never serves past a Scan that no longer allows it (F10). One request, to Google's loader file.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @param FontStore            $store The store.
-	 * @return array<string, mixed>
-	 */
-	public function build_loader( array $state, FontStore $store ): array {
-		$wfl = (array) ( $state['wfl'] ?? self::empty_state() );
-		if ( empty( $wfl['seen'] ) ) {
-			$store->delete_loader();
-			return $state;
-		}
-		$cause = $this->loader_cause( $state, $wfl );
-		if ( '' === $cause ) {
-			$built = LoaderBuilder::build( $wfl['entries'], $store );
-			$cause = is_wp_error( $built ) ? $built->get_error_message() : '';
-		}
-		$host = implode( '.', self::LOADER_HOST );
-		if ( '' === $cause ) {
-			$this->log->record( $host, HostLog::STATE_SERVED, 'Web Font Loader', '' );
-			$state['results']['loader'] = array(
-				'state' => 'stored',
-				'cause' => '',
-			);
-			return $state;
-		}
-		$store->delete_loader();
-		$this->log->record( $host, HostLog::STATE_WEB_FONT_LOADER, 'Web Font Loader (' . $cause . ')', '' );
-		$blocked                    = array() !== $wfl['blocked'] || array() === $wfl['entries'];
-		$state['results']['loader'] = array(
-			'state' => $blocked ? 'skipped' : 'failed',
-			'cause' => $cause,
-		);
-		return $state;
-	}
-
-	/**
-	 * Why the loader can't be built from this Scan's results, or '' when it can.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @param array<string, mixed> $wfl   The wfl key.
-	 */
-	private function loader_cause( array $state, array $wfl ): string {
-		if ( array() !== $wfl['blocked'] ) {
-			return implode( '; ', $wfl['blocked'] );
-		}
-		if ( array() === $wfl['entries'] ) {
-			return 'No Google family for the loader';
-		}
-		foreach ( $wfl['entries'] as $entry ) {
-			$result = $state['results'][ GoogleUrl::hash( (string) $entry['css_url'] ) ] ?? null;
-			if ( null === $result || 'stored' !== $result['state'] ) {
-				return 'Font not stored: ' . $entry['family'];
-			}
-		}
-		return '';
 	}
 }
