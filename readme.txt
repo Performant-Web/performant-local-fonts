@@ -50,7 +50,7 @@ Web Font Loader (webfont.js) © Google and Typekit, Apache License 2.0; a copy i
 
 When you press Scan or Re-fetch, your server downloads font stylesheets from fonts.googleapis.com and font files from fonts.gstatic.com (Google Fonts). Your server's IP address and a browser user agent are sent with each request; no visitor data is. Google's terms: https://developers.google.com/fonts/terms; privacy: https://policies.google.com/privacy.
 
-If your pages use Google's Web Font Loader, a Scan also downloads that script (webfont.js) once from ajax.googleapis.com, so your pages can load it from your site.
+If your pages use Google's Web Font Loader, a Scan also downloads that script once from ajax.googleapis.com, so your pages can load it from your site.
 
 == Frequently Asked Questions ==
 
