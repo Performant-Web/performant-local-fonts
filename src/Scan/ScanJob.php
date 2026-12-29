@@ -179,7 +179,7 @@ final class ScanJob {
 				return $state;
 			}
 		} elseif ( $step - $lone - count( (array) ( $state['copies'] ?? array() ) ) - 1 < 1 ) {
-			$state = ( new WebFontSources( $this->log, $this->file_reader ) )->build_loader( $state, $this->store );
+			$state = ( new LoaderStep( $this->log ) )->run( $state, $this->store );
 			if ( ! $this->store->writable() && ( $state['results']['loader']['state'] ?? '' ) === 'failed' ) {
 				$state['message'] = "Can't write to wp-content/uploads/performant-local-fonts";
 				return $this->finish( $state, true );
@@ -231,7 +231,7 @@ final class ScanJob {
 				return StaticSources::add_find( $state, $find['url'], $find['kind'], $where );
 			case 'font-face':
 				return StaticSources::add_file( $state, $find['url'], (string) ( $find['families'][0] ?? '' ) );
-			case 'webfont-loader': // Read, and logged, by WebFontSources::read_page().
+			case 'webfont-loader': // Read, and logged, by WebFontSources::read_page(); built by LoaderStep.
 				return $state;
 			case 'other-host':
 				$this->log->record( $host, HostLog::STATE_OTHER, 'html', $url );

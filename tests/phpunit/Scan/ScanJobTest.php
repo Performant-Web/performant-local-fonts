@@ -76,6 +76,7 @@ class ScanJobTest extends WP_UnitTestCase {
 			wp_deregister_style( $handle );
 		}
 		$this->handles = array();
+		$this->remove_css_files(); // Script files from wfl_scan() tests, on pass or fail.
 
 		$GLOBALS['wp_styles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As above.
 		parent::tear_down();
