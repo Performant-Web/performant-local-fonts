@@ -129,7 +129,7 @@ class LoaderSwapTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $calls );
 	}
 
-	// phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedScript -- The HTML under test.
+	// phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedScript,WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet -- The HTML under test.
 
 	private const CONFIG = "WebFontConfig = { google: { families: ['Lato:400'] } };\n";
 
@@ -177,5 +177,16 @@ class LoaderSwapTest extends WP_UnitTestCase {
 
 		$this->assertSame( $page, $this->buffered( $page ) );
 		$this->assertSame( array(), ( new HostLog() )->rows() );
+	}
+
+	public function test_without_a_loader_an_unstored_inline_family_logs_nothing_and_keeps_its_script() {
+		$this->store->put_family( 'https://fonts.googleapis.com/css2?family=Inter', 'css', array(), array( 'Inter' ) );
+		$script = '<script>' . self::CONFIG . "wf.src = 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js';</script>";
+		$page   = '<html><head><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">' . $script . '</head></html>';
+
+		$out = $this->buffered( $page );
+
+		$this->assertStringContainsString( $script, $out );
+		$this->assertSame( array(), array_values( array_filter( ( new HostLog() )->rows(), static fn( $r ) => 'Web Font Loader' === $r['source'] ) ) );
 	}
 }
