@@ -81,7 +81,7 @@ final class LoaderSwap {
 
 	/**
 	 * Swaps the loader's URL in printed and inline scripts, and adds a log row (host, state, source) for each
-	 * inline Google family the last Scan did not store. Nothing else in a script is touched (SPEC F10).
+	 * inline Google family the last Scan did not store, but only when a loader is stored. Nothing else in a script is touched (SPEC F10).
 	 *
 	 * @param string                                             $html The page.
 	 * @param array<int, array{0: string, 1: string, 2: string}> $rows The log rows of this page, added to.
@@ -103,8 +103,11 @@ final class LoaderSwap {
 				continue;
 			}
 			$text = (string) $processor->get_modifiable_text();
-			$rows = array_merge( $rows, $this->unstored_rows( $text ) );
-			$new  = null === $local ? $text : $this->swap_text( $text, $local );
+			// Without a stored loader Google's loader still loads the family, so nothing is dropped and nothing is logged as removed (SPEC §6 rule 6).
+			if ( null !== $local ) {
+				$rows = array_merge( $rows, $this->unstored_rows( $text ) );
+			}
+			$new = null === $local ? $text : $this->swap_text( $text, $local );
 			if ( $new !== $text ) {
 				$processor->set_modifiable_text( $new );
 			}
