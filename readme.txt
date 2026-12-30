@@ -1,4 +1,5 @@
 === Performant Local Fonts ===
+Contributors: performantweb
 Tags: google fonts, local fonts, self-host fonts, performance, privacy
 Requires at least: 6.8
 Tested up to: 7.2
