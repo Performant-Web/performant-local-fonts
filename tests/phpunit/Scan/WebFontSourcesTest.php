@@ -31,8 +31,7 @@ class WebFontSourcesTest extends WP_UnitTestCase {
 	 */
 	public function test_a_config_with_no_css_url_and_no_cause_adds_nothing() {
 		$sources = new WebFontSources( new HostLog() );
-		$take    = new \ReflectionMethod( WebFontSources::class, 'take' );
-		$take->setAccessible( true );
+		$take    = perffonts_accessible( new \ReflectionMethod( WebFontSources::class, 'take' ) );
 
 		$state      = array(
 			'finds'   => array(),
